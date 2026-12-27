@@ -1,0 +1,131 @@
+@import "tailwindcss";
+@source "../components";
+@source "../app";
+
+@theme {
+  --color-*: initial;
+  --color-white: #ffffff;
+  --color-bg: #0e0c14;
+  --color-panel: #171421;
+  --color-raised: #211d2e;
+  --color-line: #2c273b;
+  --color-ink: #f3f1f9;
+  --color-soft: #b6b0c8;
+  --color-mute: #918aa6;
+  --color-violet: #8f73ff;
+  --color-violet-strong: #6a4be0;
+  --color-violet-deep: #271d52;
+  --color-gain: #35c48d;
+  --color-gain-deep: #113328;
+  --color-loss: #f4687c;
+  --color-loss-deep: #3d1824;
+  --color-warn: #e6a83c;
+  --color-warn-deep: #35280f;
+  --font-sans: "Onest Variable", "Onest", system-ui, sans-serif;
+}
+
+@layer base {
+  :root {
+    color-scheme: dark;
+  }
+  html {
+    background: var(--color-bg);
+    scroll-padding-top: 88px;
+  }
+  body {
+    margin: 0;
+    min-height: 100dvh;
+    background: var(--color-bg);
+    color: var(--color-ink);
+    font-family: var(--font-sans);
+    font-size: 16px;
+    line-height: 1.5;
+    overflow-x: clip;
+  }
+  h1, h2, h3 {
+    text-wrap: balance;
+    letter-spacing: -0.02em;
+  }
+  p {
+    text-wrap: pretty;
+  }
+  button, a, input, select, summary {
+    -webkit-tap-highlight-color: transparent;
+  }
+  button:not(:disabled), summary, select {
+    cursor: pointer;
+  }
+  :focus-visible {
+    outline: 2px solid var(--color-violet);
+    outline-offset: 2px;
+  }
+  ::selection {
+    background: var(--color-violet-strong);
+    color: #fff;
+  }
+  p {
+    margin-block: 12px;
+  }
+}
+
+@utility num {
+  font-variant-numeric: tabular-nums;
+}
+@utility no-bar {
+  scrollbar-width: none;
+}
+@utility skeleton {
+  border-radius: 8px;
+  background: var(--color-raised);
+  animation: breathe 1.4s ease-in-out infinite;
+}
+@utility pulse-ring {
+  &::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    border-radius: 999px;
+    background: currentColor;
+    animation: ring 2s ease-out infinite;
+  }
+}
+
+dialog {
+  margin: auto;
+  padding: 0;
+  border: 0;
+  color: inherit;
+  max-height: calc(100dvh - 24px);
+}
+dialog::backdrop {
+  background: rgb(6 4 12 / 0.72);
+}
+dialog[open] {
+  animation: rise 0.28s cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+@media (max-width: 639px) {
+  dialog {
+    margin: auto 0 0;
+    width: 100%;
+    max-width: 100%;
+    border-bottom-left-radius: 0 !important;
+    border-bottom-right-radius: 0 !important;
+  }
+}
+
+@keyframes breathe {
+  50% { opacity: 0.45; }
+}
+@keyframes ring {
+  from { transform: scale(1); opacity: 0.6; }
+  to { transform: scale(2.8); opacity: 0; }
+}
+@keyframes rise {
+  from { transform: translateY(24px); opacity: 0; }
+}
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation: none !important;
+    transition: none !important;
+  }
+}
