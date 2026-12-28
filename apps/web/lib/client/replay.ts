@@ -7,21 +7,11 @@ import type { Snapshot } from "../terminal/snapshot";
 import type { Candle } from "../terminal/types";
 import { Recording, type Phase } from "../terminal/world";
 import { TF_MS, type Backend, type Tf, type View } from "./backend";
+import { newVisit } from "./visit";
 
 const KEY = "tradbot-replay-v6";
 const TICK = 500;
 export const SPEEDS = [15, 60, 300] as const;
-
-/** True once per browser tab, so a reload does not count as a new visit. */
-function newVisit(): boolean {
-  try {
-    if (sessionStorage.getItem("tradbot-visit")) return false;
-    sessionStorage.setItem("tradbot-visit", "1");
-  } catch {
-    /* Storage is off, so nothing was saved either. */
-  }
-  return true;
-}
 
 let loading: Promise<Recording> | null = null;
 /** The recording is shared by the replay and the backtest and is fetched once. */

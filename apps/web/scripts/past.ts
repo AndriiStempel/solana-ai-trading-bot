@@ -2,7 +2,7 @@
 // Pages 1 and 2 are December, pages 3 and 4 are November.
 // The rules are never tuned on them. Can be stopped and started again; takes about 40 minutes without keys.
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
-import { fetchCandles } from "../lib/server/gecko";
+import { fetchCandles } from "../lib/market/gecko";
 import type { Candle, Pair } from "../lib/terminal/types";
 
 const read = <T>(file: string) => JSON.parse(readFileSync(file, "utf8")) as T;

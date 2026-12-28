@@ -174,7 +174,8 @@ function WalletBody() {
 }
 
 export function Dialogs() {
-  const { panel, setPanel, view, t } = useStore();
+  const { panel: open, setPanel, view, t } = useStore();
+  const panel = open === "start" ? null : open;
   const title = { deposit: t("Поповнити сейф", "Fund the vault"), withdraw: t("Вивести кошти", "Withdraw funds"), wallet: t("Гаманець Solana", "Solana wallet") }[panel ?? "wallet"];
   return <Modal open={!!panel} onClose={() => setPanel(null)} title={title}>{panel === "wallet" ? <WalletBody /> : panel && view && <MoneyFlow kind={panel} view={view} />}</Modal>;
 }

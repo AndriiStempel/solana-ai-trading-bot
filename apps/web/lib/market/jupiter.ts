@@ -6,9 +6,9 @@ const USDC = "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v";
 const USDC_UNITS = 1e6;
 /** Without a key Jupiter allows about 30 calls a minute, with a free key 60. */
 const key = process.env.JUPITER_API_KEY;
-const limiter = new Limiter(key ? 1_050 : 2_100);
+const limiter = new Limiter(key ? 1_050 : 2_100, 4);
 /** Quotes count against a separate allowance, so slow depth checks never delay prices. */
-const quotes = new Limiter(key ? 1_050 : 3_000);
+const quotes = new Limiter(key ? 1_050 : 3_000, 6);
 const headers: Record<string, string> = key ? { "x-api-key": key } : {};
 
 type Stats = { priceChange?: number; buyVolume?: number; sellVolume?: number } | null | undefined;

@@ -1,0 +1,118 @@
+import { readFileSync } from "node:fs";
+import { expect, test, type BrowserContext, type Page } from "@playwright/test";
+import * as engine from "@/lib/terminal/engine";
+import { BAR } from "@/lib/terminal/signals";
+import type { Snapshot } from "@/lib/terminal/snapshot";
+import type { Candle } from "@/lib/terminal/types";
+import { Recording, SOL_MINT } from "@/lib/terminal/world";
+
+/* Needs a build made with HOSTED=1. The sources are played by the recording, at a moment when the rules buy. */
+const rec = new Recording(JSON.parse(readFileSync("public/snapshot.json", "utf8")) as Snapshot);
+const MIN = 60_000;
+let T = 0;
+let mint = "";
+const m0 = rec.market(rec.start);
+rec.advance({ ...engine.deposit(engine.emptyState(), "USDC", 8_000, m0), running: true }, rec.start, rec.start + 3 * 96 * BAR, (s, now) => {
+  if (!T && s.positions.length === 1) [T, mint] = [now, s.positions[0].mint];
+});
+const track = rec.tracks.get(mint)!;
+
+type World = { now: number; bars: (m: string) => Candle[]; price: (m: string) => number | null; down?: boolean };
+async function play(context: BrowserContext, w: World) {
+  await context.unrouteAll();
+  await context.route("**/api/pairs", (r) => r.fulfill({ json: rec.snap.pairs }));
+  await context.route("**/api/history?*", (r) => {
+    const bars = w.bars(new URL(r.request().url()).searchParams.get("mint")!);
+    return bars.length ? r.fulfill({ json: bars }) : r.fulfill({ status: 503, json: {} });
+  });
+  await context.route("https://api.geckoterminal.com/**", (r) => r.abort());
+  await context.route("https://api.jup.ag/**", (r) => {
+    const url = new URL(r.request().url());
+    if (w.down || !url.pathname.startsWith("/price")) return r.abort();
+    return r.fulfill({ json: Object.fromEntries(url.searchParams.get("ids")!.split(",").flatMap((m) => { const p = w.price(m); return p ? [[m, { usdPrice: p }]] : []; })) });
+  });
+}
+const history = (now: number) => (m: string) => rec.tracks.get(m)?.bars.filter((b) => b.t + BAR <= now) ?? [];
+async function begin(page: Page, sum?: string) {
+  const box = page.getByRole("dialog", { name: "З якої суми почнемо?" });
+  await expect(box).toBeVisible();
+  if (sum) await box.getByLabel("Стартова сума").fill(sum);
+  await box.getByRole("button", { name: /Запустити бота з/ }).click();
+  await expect(box).toBeHidden();
+}
+const saved = (page: Page) => page.evaluate(() => JSON.parse(localStorage.getItem("tradbot-now-v1")!).state) as Promise<engine.State>;
+
+test("наживо: рахунок починається зараз, бот сам купує, а закрита вкладка не ховає стоп", async ({ page, context }) => {
+  await page.addInitScript(() => localStorage.setItem("tradbot-prefs-v3", '{"source":"live"}'));
+  await page.clock.install({ time: T + MIN });
+  await play(context, { now: T, bars: history(T), price: (m) => rec.quotePrice(m, T) });
+  await page.goto("/overview");
+  const box = page.getByRole("dialog", { name: "З якої суми почнемо?" });
+  await expect(box).toBeVisible();
+  for (const bad of ["99", "10001", "abc", ""]) {
+    await box.getByLabel("Стартова сума").fill(bad);
+    await expect(box.getByRole("button", { name: "Запустити бота", exact: true })).toBeDisabled();
+  }
+  await box.getByRole("button", { name: /5.000/ }).click();
+  await expect(box.getByText("Планета")).toBeVisible();
+  await box.getByLabel("Вибрати суму").press("End");
+  await expect(box.getByText("Зоря")).toBeVisible();
+  expect(await page.evaluate(() => localStorage.getItem("tradbot-now-v1") && JSON.parse(localStorage.getItem("tradbot-now-v1")!).state.vault)).toBeNull();
+  await begin(page, "8000");
+  await expect(page.getByText("Наживо", { exact: true })).toBeVisible();
+  await expect(page.getByText("Запис реального ринку")).toHaveCount(0);
+  await expect(page.getByText(/^[1-9]\d* з 18$/)).toBeAttached({ timeout: 20_000 });
+  const s = await saved(page);
+  expect(s.closed).toHaveLength(0);
+  expect(s.net).toBe(8_000);
+  for (const t of [...s.moves.map((x) => x.t), ...s.positions.map((p) => p.openedAt), ...s.equity.map((p) => p.t)]) expect(t).toBeGreaterThanOrEqual(T + MIN);
+  const bought = s.positions.find((p) => p.mint === mint)!;
+  expect(bought).toBeTruthy();
+
+  /* The page closes. The price falls through the stop and comes back before the visitor returns. */
+  await page.goto("about:blank");
+  const back = T + 6 * BAR;
+  const flat = (m: string): Candle[] => {
+    const old = history(T)(m);
+    if (!old.length) return [];
+    const c = m === mint ? bought.entry : old.at(-1)!.c;
+    return [...old, ...Array.from({ length: 6 }, (_, i) => ({ t: T + i * BAR, o: c, h: c, l: m === mint && i === 2 ? bought.stop * 0.99 : c, c, v: 1 }))];
+  };
+  await page.clock.setSystemTime(back + MIN);
+  await play(context, { now: back, bars: flat, price: (m) => (m === mint ? bought.entry : rec.quotePrice(m, T)) });
+  await page.goto("/overview");
+  await expect(page.getByTestId("profit")).toBeVisible();
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await expect.poll(async () => (await saved(page)).closed.find((c) => c.mint === mint)?.reason, { timeout: 20_000 }).toBe("stop");
+  const closed = (await saved(page)).closed.find((c) => c.mint === mint)!;
+  expect(closed.closedAt).toBeGreaterThan(T + 2 * BAR);
+  expect(closed.closedAt).toBeLessThanOrEqual(T + 3 * BAR);
+});
+
+test("наживо: без цін бот не торгує і каже про це", async ({ page, context }) => {
+  await page.addInitScript(() => localStorage.setItem("tradbot-prefs-v3", '{"source":"live"}'));
+  await page.clock.install({ time: T + MIN });
+  const world: World = { now: T, bars: history(T), price: (m) => (m === SOL_MINT ? rec.quotePrice(m, T) : null) };
+  await play(context, world);
+  await page.goto("/overview");
+  await begin(page);
+  await expect(page.getByTestId("total").or(page.getByTestId("profit"))).toHaveText("$0,00");
+  world.down = true;
+  await page.clock.fastForward(3 * MIN);
+  await expect(page.getByText(/За застарілими цінами бот не торгує/)).toBeAttached();
+  await page.getByRole("button", { name: "Стоп", exact: true }).click();
+  await page.getByRole("button", { name: /Не відкривати нові угоди/ }).click();
+  await expect(page.getByText(/Дію не виконано/)).toBeVisible();
+});
+
+test("наживо: друга вкладка забирає бота собі", async ({ page, context }) => {
+  await context.addInitScript(() => localStorage.setItem("tradbot-prefs-v3", '{"source":"live"}'));
+  await play(context, { now: T, bars: () => [], price: (m) => rec.quotePrice(m, T) });
+  await page.goto("/overview");
+  await begin(page, "250");
+  const second = await context.newPage();
+  await second.goto("/overview");
+  await expect(second.getByText(/у сейфі \$250/)).toBeVisible();
+  await expect(page.getByText(/Бот працює в іншій вкладці/)).toBeAttached();
+  await expect(second.getByText(/Бот працює в іншій вкладці/)).toHaveCount(0);
+});

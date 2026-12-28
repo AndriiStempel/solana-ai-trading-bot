@@ -5,10 +5,12 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import type { View } from "@/lib/client/backend";
+import { BrowserBackend } from "@/lib/client/market";
 import { ReplayBackend, SPEEDS } from "@/lib/client/replay";
 import { dateTime, num, short, usd } from "@/lib/format";
 import { phaseText } from "@/lib/terminal/text";
 import { useStore, type PhoneTab } from "./providers";
+import { StartWindow } from "./start";
 import { Dialogs, vaultValue } from "./tx-dialogs";
 import { Button, cx, Num } from "./ui";
 
@@ -21,7 +23,7 @@ export const Logo = () => <span className="display inline-flex items-center gap-
 const PHASE_DOT = { off: "bg-mute", wait: "bg-violet", scan: "bg-ink", think: "bg-peach", hold: "bg-gain" };
 
 function StopControl({ view }: { view: View }) {
-  const { t, act, say, setPanel } = useStore();
+  const { t, act, say, backend, setPanel } = useStore();
   const [open, setOpen] = useState(false);
   const box = useRef<HTMLDivElement>(null);
   const { running, vault, positions } = view.state;
@@ -35,6 +37,7 @@ function StopControl({ view }: { view: View }) {
       removeEventListener("keydown", off);
     };
   }, [open]);
+  if (!vault && backend instanceof BrowserBackend) return <Button className="!min-h-10 !px-4" onClick={() => setPanel("start")}>{t("Запустити", "Start")}</Button>;
   if (!vault) return <Button className="!min-h-10 !px-4" onClick={() => setPanel("deposit")}>{t("Поповнити", "Fund")}</Button>;
   const item = "block w-full rounded-md px-3 py-2.5 text-left hover:bg-line";
   return (
@@ -63,11 +66,12 @@ function Strip({ view }: { view: View }) {
       </div>
     );
   }
-  const bad = view.problem === "offline" ? t("Немає зв'язку із сервером. Дані на екрані застаріли.", "The server is unreachable. What you see is out of date.") : view.problem?.startsWith("claude") ? t("Claude не відповів, тож цикл пройшов без угод.", "Claude did not answer, so the cycle made no trades.") : view.problem ? t("Джерело даних відповідає з перебоями. За застарілими цінами бот не торгує.", "A data source is struggling. The bot does not trade on stale prices.") : null;
+  const here = backend instanceof BrowserBackend;
+  const bad = view.problem === "elsewhere" ? t("Бот працює в іншій вкладці. Щоб повернути його сюди, оновіть сторінку.", "The bot is running in another tab. Refresh this page to bring it back here.") : view.problem === "offline" ? t("Немає зв'язку із сервером. Дані на екрані застаріли.", "The server is unreachable. What you see is out of date.") : view.problem?.startsWith("claude") ? t("Claude не відповів, тож цикл пройшов без угод.", "Claude did not answer, so the cycle made no trades.") : view.problem ? t("Джерело даних відповідає з перебоями. За застарілими цінами бот не торгує.", "A data source is struggling. The bot does not trade on stale prices.") : null;
   return (
     <div className="no-bar flex h-10 items-center gap-3 overflow-x-auto whitespace-nowrap border-b border-line px-4 text-[15px] text-soft">
       <span><b className="text-gain">{t("Наживо", "Live")}</b> {t("реальні ціни, віртуальні гроші", "real prices, virtual money")}</span>
-      <span>{view.analyst === "claude" ? t("Рішення: Claude", "Decisions: Claude") : t("Рішення: правила, ключ Claude не задано", "Decisions: rules, no Claude key set")}</span>
+      <span>{view.analyst === "claude" ? t("Рішення: Claude", "Decisions: Claude") : here ? t("Бот працює, поки сторінку відкрито", "The bot works while this page is open") : t("Рішення: правила, ключ Claude не задано", "Decisions: rules, no Claude key set")}</span>
       {view.pending > 0 && <span className="num">{t(`Історію ще завантажую: ${view.pending} пар`, `Loading history: ${view.pending} pairs left`)}</span>}
       {bad && <span className="font-semibold text-warn">{bad}</span>}
     </div>
@@ -116,6 +120,7 @@ export function Shell({ children }: { children: ReactNode }) {
         </div>
       </nav>
       <Dialogs />
+      <StartWindow />
     </div>
   );
 }

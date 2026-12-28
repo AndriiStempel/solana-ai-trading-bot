@@ -4,6 +4,7 @@ import { Check, TrendingDown, TrendingUp, Wallet, X } from "lucide-react";
 import Link from "next/link";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import type { View } from "@/lib/client/backend";
+import { BrowserBackend } from "@/lib/client/market";
 import { dateTime, day, num, price, short, signedPct, signedUsd, time, usd } from "@/lib/format";
 import { byDay, byPair, exits, ladder, PERIODS, profit, type DaySum, type Period } from "@/lib/terminal/overview";
 import { exitText, phaseText } from "@/lib/terminal/text";
@@ -168,7 +169,7 @@ function Ladder({ view }: { view: View }) {
 }
 
 export function Overview() {
-  const { t, lang, view, act, setPanel, setPick, setTab, setRadar } = useStore();
+  const { t, lang, view, act, backend, setPanel, setPick, setTab, setRadar } = useStore();
   const [period, setPeriod] = useState<Period>("all");
   const v = view!;
   const { closed, equity, net, vault, running, decisions } = v.state;
@@ -191,7 +192,7 @@ export function Overview() {
       <div className="grid min-w-0 grid-cols-1 content-start gap-4">
         <header className="flex items-center gap-4">
           <span aria-hidden className="size-[68px] shrink-0 rounded-full" style={{ background: "radial-gradient(circle at 68% 74%, #ffb48c 0 12%, transparent 46%), linear-gradient(150deg, #a084ff, #6c4ddb 55%, #2b2150)" }} />
-          <div className="min-w-0"><h1 className="m-0 text-2xl leading-tight">AI Trading Bot</h1><p className="m-0 mt-1 text-soft">{first ? `${t("Торгує з", "Trading since")} ${day(lang, first)}` : t("Ще не торгував", "Has not traded yet")} · {phaseText(t, v.phase)}</p></div>
+          <div className="min-w-0"><h1 className="m-0 text-2xl leading-tight">AI Trading Bot</h1><p className="m-0 mt-1 text-soft">{first ? `${t("Торгує з", "Trading since")} ${dateTime(lang, first)}` : t("Ще не торгував", "Has not traded yet")} · {phaseText(t, v.phase)}</p></div>
         </header>
         <ConnectCard />
         <section className="rounded-xl bg-panel p-4" aria-label={t("Прибуток і збиток", "Profit and loss")}>
@@ -201,7 +202,7 @@ export function Overview() {
           </div>
           <p className="display m-0 mt-1 text-[clamp(32px,4.6vw,50px)] font-medium leading-tight" data-testid="profit"><Num value={gain} format={(n) => signedUsd(lang, n)} className={tone(gain)} /></p>
           <p className="num m-0 mb-3 text-soft"><b className={tone(share)}>{signedPct(lang, share)}</b> · {t("у сейфі", "in the vault")} {usd(lang, value)} · {t("гроші віртуальні", "virtual money")}</p>
-          {vault ? <ProfitCurve points={points} /> : <Button onClick={() => setPanel("deposit")}>{t("Поповнити сейф", "Fund the vault")}</Button>}
+          {vault ? <ProfitCurve points={points} /> : backend instanceof BrowserBackend ? <Button onClick={() => setPanel("start")}>{t("Вибрати суму і запустити", "Choose a sum and start")}</Button> : <Button onClick={() => setPanel("deposit")}>{t("Поповнити сейф", "Fund the vault")}</Button>}
           {vault && !running && <Button className="mt-3 w-full" onClick={() => void act({ type: "run", on: true })}>{t("Запустити бота", "Start the bot")}</Button>}
         </section>
         <section aria-label={t("Закриті угоди", "Closed trades")}>

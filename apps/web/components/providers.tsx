@@ -5,6 +5,7 @@ import { AnimatePresence, motion, MotionConfig } from "framer-motion";
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import type { Backend, View } from "@/lib/client/backend";
 import { LiveBackend } from "@/lib/client/live";
+import { BrowserBackend } from "@/lib/client/market";
 import { recording, ReplayBackend } from "@/lib/client/replay";
 import * as wallets from "@/lib/client/wallet";
 import { signedUsd, type Lang } from "@/lib/format";
@@ -14,7 +15,7 @@ import { SOL_MINT } from "@/lib/terminal/world";
 
 export type Source = "live" | "replay";
 export type PhoneTab = "chart" | "pairs" | "ai" | "trades";
-export type Panel = "deposit" | "withdraw" | "wallet" | null;
+export type Panel = "deposit" | "withdraw" | "wallet" | "start" | null;
 export type Linked = { wallet: Wallet; address: string; balance: wallets.Balance | null; failed: boolean };
 /** Asks Claude for JSON. Present only where the page is hosted with that ability. */
 export type AskClaude = (prompt: string) => Promise<unknown>;
@@ -53,9 +54,9 @@ const writePrefs = (change: object) => {
   }
 };
 
-/** hosted: a public copy without a live server. framed: the static page inside a frame that wallets cannot reach. */
+/** hosted: a public copy, where each visitor's bot runs in their own browser on live prices. framed: the static page inside a frame that wallets cannot reach. */
 export function Providers({ children, hosted = false, framed = false, ask = null }: { children: ReactNode; hosted?: boolean; framed?: boolean; ask?: AskClaude | null }) {
-  const onlyReplay = hosted || framed;
+  const onlyReplay = framed;
   const snapshotUrl = framed ? "snapshot.json" : "/snapshot.json";
   const [lang, setLangState] = useState<Lang>("uk");
   const [source, setSourceState] = useState<Source | null>(null);
@@ -99,7 +100,11 @@ export function Providers({ children, hosted = false, framed = false, ask = null
       setBackend(b);
       setView(b.view());
     };
-    if (source === "live") start(new LiveBackend());
+    if (source === "live" && hosted) {
+      const b = new BrowserBackend();
+      start(b);
+      if (b.resumes) say("plain", tr.current("Бот продовжує торгувати на поточних цінах. Гроші віртуальні.", "The bot goes on trading at current prices. The money is virtual."));
+    } else if (source === "live") start(new LiveBackend());
     else recording(snapshotUrl).then((rec) => {
       if (!live) return;
       const b = new ReplayBackend(rec);
@@ -110,7 +115,7 @@ export function Providers({ children, hosted = false, framed = false, ask = null
       live = false;
       made?.stop();
     };
-  }, [source, snapshotUrl, say]);
+  }, [source, hosted, snapshotUrl, say]);
 
   /* Announce what the bot did since the last view. The first view only sets the mark. */
   const seen = useRef<{ mode: string; closed: string | undefined; opened: number } | null>(null);

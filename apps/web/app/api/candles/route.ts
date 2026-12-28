@@ -1,5 +1,5 @@
 import type { NextRequest } from "next/server";
-import type { Interval } from "@/lib/server/gecko";
+import type { Interval } from "@/lib/market/gecko";
 import { live } from "@/lib/server/live";
 
 const INTERVALS: Interval[] = ["1m", "5m", "15m", "1h", "4h", "1d"];

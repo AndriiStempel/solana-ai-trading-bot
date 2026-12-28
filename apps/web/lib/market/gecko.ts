@@ -4,7 +4,7 @@ import { Limiter } from "./limiter";
 
 const HOST = "https://api.geckoterminal.com/api/v2/networks/solana";
 /** GeckoTerminal documents about 5 keyless calls a minute, shared by IP address. */
-const limiter = new Limiter(12_500);
+const limiter = new Limiter(12_500, 4);
 export const geckoBacklog = () => limiter.backlogMs;
 
 export type Interval = "1m" | "5m" | "15m" | "1h" | "4h" | "1d";
@@ -30,10 +30,11 @@ export async function fetchBusiestPool(mint: string): Promise<string | null> {
   return pools.sort((a, b) => b.vol - a.vol)[0]?.id ?? null;
 }
 
-export async function fetchCandles(pool: string, mint: string, interval: Interval, limit = 500, before?: number): Promise<Candle[]> {
+export async function fetchCandles(pool: string, mint: string, interval: Interval, limit = 500, before?: number, tries?: number): Promise<Candle[]> {
   const [unit, aggregate] = PATH[interval];
   const r = await limiter.json<{ data: { attributes: { ohlcv_list: [number, number, number, number, number, number][] } } }>(
     `${HOST}/pools/${pool}/ohlcv/${unit}?aggregate=${aggregate}&limit=${limit}&currency=usd&token=${mint}${before ? `&before_timestamp=${Math.floor(before / 1000)}` : ""}`,
+    { tries },
   );
   return clean(r.data.attributes.ohlcv_list.map(([t, o, h, l, c, v]) => ({ t: t * 1000, o, h, l, c, v })).sort((a, b) => a.t - b.t));
 }

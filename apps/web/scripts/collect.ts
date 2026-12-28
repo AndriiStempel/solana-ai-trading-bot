@@ -1,8 +1,8 @@
 // Collects a real market snapshot into data/raw: pairs, 15-minute candles and Jupiter depth.
 // It can be stopped and started again; finished pairs are skipped. Takes about 45 minutes without keys.
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
-import { fetchBusiestPool, fetchCandles, fetchTopPools, fetchTrades } from "../lib/server/gecko";
-import { fetchDepth, fetchPairs } from "../lib/server/jupiter";
+import { fetchBusiestPool, fetchCandles, fetchTopPools, fetchTrades } from "../lib/market/gecko";
+import { fetchDepth, fetchPairs } from "../lib/market/jupiter";
 import type { Pair } from "../lib/terminal/types";
 
 const DIR = "data/raw";

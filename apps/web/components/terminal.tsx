@@ -71,7 +71,7 @@ function Tape({ row }: { row: Row }) {
   const { t, lang, backend, view } = useStore();
   const list = backend!.trades(row.mint);
   if (!list) return <Skeleton className="m-4 h-40" />;
-  if (!list.length) return <Empty>{t("Для цієї пари стрічку угод не записано.", "No trade tape was recorded for this pair.")}</Empty>;
+  if (!list.length) return <Empty>{view!.mode === "live" ? t("Угод у цьому пулі поки немає.", "No trades in this pool yet.") : t("Для цієї пари стрічку угод не записано.", "No trade tape was recorded for this pair.")}</Empty>;
   return (
     <>
       {view!.mode === "replay" && <p className="m-0 px-4 pt-2 text-sm text-mute">{t(`Знято ${dateTime(lang, list[0].t)}, після кінця запису.`, `Captured ${dateTime(lang, list[0].t)}, after the recording ends.`)}</p>}
@@ -160,7 +160,7 @@ function Mind({ view, row }: { view: View; row: Row }) {
 
 const TF_NAMES: Tf[] = ["1m", "5m", "15m", "1h", "4h", "1d"];
 function Market({ view, row }: { view: View; row: Row }) {
-  const { t, lang, backend, radar, setRadar, setPick, onlyReplay } = useStore();
+  const { t, lang, backend, radar, setRadar, setPick } = useStore();
   const [tf, setTf] = useState<Tf>("15m");
   const [tools, setTools] = useState<Tools>({ ema: true, vwap: true, rsi: false, macd: false, ai: true });
   const bars = backend!.candles(row.mint, tf);
@@ -196,7 +196,7 @@ function Market({ view, row }: { view: View; row: Row }) {
           <div className="relative min-h-0 flex-1">
             {!bars ? <Skeleton className="absolute inset-4" /> : bars.length < 2 ? <Empty>{t("Для цієї пари ще немає свічок.", "No candles for this pair yet.")}</Empty> : <Chart id={row.mint} bars={bars} tf={tf} tools={tools} position={position} closed={closed} idea={idea} />}
           </div>
-          <p className="m-0 px-4 py-1 text-[13px] text-mute">{t("Свічки:", "Candles:")} <a className="text-soft" href="https://www.geckoterminal.com/solana/pools" target="_blank" rel="noreferrer">GeckoTerminal</a>. {t("Ціни:", "Prices:")} <a className="text-soft" href="https://jup.ag" target="_blank" rel="noreferrer">Jupiter</a>.{onlyReplay && ` ${t("1m і 5m є в режимі наживо.", "1m and 5m are in live mode.")}`}</p>
+          <p className="m-0 px-4 py-1 text-[13px] text-mute">{t("Свічки:", "Candles:")} <a className="text-soft" href="https://www.geckoterminal.com/solana/pools" target="_blank" rel="noreferrer">GeckoTerminal</a>. {t("Ціни:", "Prices:")} <a className="text-soft" href="https://jup.ag" target="_blank" rel="noreferrer">Jupiter</a>.{backend instanceof ReplayBackend && ` ${t("1m і 5m є в режимі наживо.", "1m and 5m are in live mode.")}`}</p>
         </>
       )}
     </section>
