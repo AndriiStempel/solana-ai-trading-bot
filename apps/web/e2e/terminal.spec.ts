@@ -153,23 +153,14 @@ test("ліміти перевіряються і зберігаються", asyn
   await expect(sideways).toBeChecked();
 });
 
-test("перевірка на історії показує бота поруч з утриманням SOL", async ({ page }) => {
-  await wholeWeek(page);
+test("на сторінці перевірки лише таймлайн, підсумок на $100 і рядок про довгу перевірку", async ({ page }) => {
+  const { days, long } = await (await page.request.get("/experiment.json")).json();
   await page.goto("/results");
-  await expect(page.getByText("тримати SOL:")).toBeVisible();
-  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Перевірка на минулих місяцях");
-  await expect(page.getByText(/ті самі правила дали −67,11%/)).toBeVisible();
-  for (const name of ["Усі періоди поруч", "Звідки взявся результат", "Що варто знати перед тим, як довіряти"]) await expect(page.getByRole("heading", { name })).toBeVisible();
-  const spans = page.getByRole("button", { name: /\d+ .+ – \d+/ });
-  await expect(spans).toHaveCount(4);
-  await spans.last().click();
-  await expect(spans.last()).toHaveAttribute("aria-pressed", "true");
-  await expect(page.getByText(/Токени, що тим часом згасли/)).toBeVisible();
-  /* Losing periods stay on the page whichever tab is open. */
-  await expect(page.getByRole("row", { name: /січень 2025 – травень 2026 −67,11%/ })).toBeVisible();
-  await expect(page.getByRole("row", { name: /21 грудня – 28 грудня −0,39%/ })).toBeVisible();
-  await expect(page.getByText("−37,09%").first()).toBeVisible();
-  await expect(page.getByRole("row", { name: /Виграно на \$1 програного \$\d/ })).toBeVisible();
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Перевірка на минулих цінах");
+  await expect(page.getByRole("table")).toHaveCount(0);
+  const uk = (n: number) => n.toFixed(2).replace(".", ",");
+  await expect(page.getByRole("definition").first()).toHaveText(`$${uk(days.at(-1).value / 100)}`);
+  await expect(page.getByText(`Довга перевірка, січень 2025 – травень 2026: бот −${Math.round(-100 * long.rebound.ret)}%, SOL −${Math.round(-100 * long.rebound.hold)}%.`)).toBeVisible();
 });
 
 test("менше руху: сторінка показує той самий стан без анімації", async ({ page }) => {
@@ -244,7 +235,7 @@ test("новий рахунок починає з нуля, без угод у �
   await expect(page.getByRole("region", { name: "Закриті угоди" }).getByRole("listitem")).toHaveCount(0);
   await expect(page.getByTestId("profit")).toHaveText("$0,00");
   await page.getByRole("link", { name: "Перевірка на минулих тижнях" }).click();
-  await expect(page.getByText("тримати SOL:")).toBeVisible();
+  await expect(page.getByText("Тримати SOL")).toBeVisible();
 });
 
 test("бот стартує сам під час візиту, а «Стоп» діє до кінця візиту", async ({ page, context }) => {
