@@ -81,7 +81,8 @@ describe("entries", () => {
   test("a daily loss halts new entries until the next UTC day", () => {
     const s = e.closePosition(open(), open().positions[0].id, market({ AAA: { price: 30 } }), "stop");
     expect(e.runCycle({ ...s, limits: { ...s.limits, maxDailyLossUsd: 100 } }, 2, "rules", [buy("BBB")], market({ BBB: { price: 100 } })).positions).toHaveLength(0);
-    expect(e.runCycle(s, 3, "rules", [buy("BBB")], market({ BBB: { price: 100 } }, NOW + 24 * HOUR)).positions).toHaveLength(1);
+    const daily = (now: number) => e.check({ ...s, limits: { ...s.limits, maxDailyLossUsd: 100 } }, buy("BBB"), market({ BBB: { price: 100 } }, now)).find((c) => c.id === "daily")!.ok;
+    expect([daily(NOW), daily(NOW + 24 * HOUR)]).toEqual([false, true]);
   });
   test("a streak of losses pauses the bot", () => {
     let s = funded();

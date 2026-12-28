@@ -37,12 +37,14 @@ const run = (rec: Recording, rules: Rules, limits: Limits): Outcome => {
   runs.push({ hourly, pnl, quality: quality(hourly, pnl) });
   return { ret, hold, drawdown, trades, wins, costs, quality: quality(hourly, pnl), from, to, review: review(closed), strategies: { trend: tally("trend"), range: tally("range") }, luck: luck(closed), curve: curve.filter((_, i) => i % step === 0 || i === curve.length - 1).map((c) => ({ t: c.t, bot: Math.round(c.bot), hold: Math.round(c.hold) })) };
 };
-const names = ["sizing", "edge", "regime", "groups", "pace"] as const;
+/** The rest after losses came last, so the older runs stay as they were. */
+const UNGUARDED = { ...RULES, guards: false };
+const names = ["sizing", "edge", "regime", "groups", "pace", "guards"] as const;
 const each = <T>(f: (rec: Recording) => T) => ({ november: f(spans.november), december: f(spans.december), week: f(spans.week) });
 const all = (rules: Rules, limits = SIX_LIMITS) => each((rec) => run(rec, rules, limits));
 const sideways = { ...SIX_LIMITS, sideways: true };
 const out: Experiment = {
-  made: Date.now(), pairs: spans.november.tracks.size, before: all(OLD_RULES), after: all(RULES, DEFAULT_LIMITS), six: all(RULES), sideways: all(RULES, sideways),
+  made: Date.now(), pairs: spans.november.tracks.size, before: all(OLD_RULES), after: all(RULES, DEFAULT_LIMITS), unguarded: all(UNGUARDED, DEFAULT_LIMITS), six: all(UNGUARDED), sideways: all(UNGUARDED, sideways),
   single: Object.fromEntries(names.map((n) => [n, each((rec) => run(rec, { ...OLD_RULES, [n]: true }, sideways).ret)])) as Experiment["single"],
 };
 writeFileSync("public/experiment.json", JSON.stringify(out));
@@ -55,7 +57,7 @@ const candles = [...spans.week.tracks.values()].filter((x) => x.bars.length > 30
 writeFileSync("dist/verify.json", JSON.stringify({ runs, candles }));
 
 const pct = (x: number) => `${(x * 100).toFixed(2)}%`;
-for (const k of ["november", "december", "week"] as const) for (const w of ["before", "sideways", "six", "after"] as const) {
+for (const k of ["november", "december", "week"] as const) for (const w of ["before", "sideways", "six", "unguarded", "after"] as const) {
   const r = out[w][k];
   console.log(k, w, pct(r.ret), "SOL", pct(r.hold), "drawdown", pct(r.drawdown), `${r.wins}/${r.trades}`, "costs", r.costs.toFixed(0), JSON.stringify(r.strategies), "luck", r.luck.join(), new Date(r.from).toISOString(), new Date(r.to).toISOString());
 }

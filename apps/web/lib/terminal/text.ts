@@ -26,6 +26,7 @@ const CHECK: Record<CheckId, Words> = {
   liquidity: ["Ліквідності достатньо", "Enough liquidity"], pause: ["Немає паузи після збитків", "No pause after losses"], reentry: ["Минуло 3 год після попередньої угоди", "3 hours since the last trade"],
   openrisk: ["Разом відкритий ризик у межах ліміту", "Total open risk within the limit"], edge: ["Ціль перекриває витрати щонайменше в 4 рази", "Target covers costs at least 4 times"], regime: ["Стратегія відповідає режиму ринку", "Strategy fits the market regime"],
   kind: ["Небагато схожих токенів у портфелі", "Few similar tokens held"], pace: ["Денна кількість угод у межах ліміту", "Trades today within the limit"],
+  drawdown: ["Просадка за 2 дні менша за 4%", "Down less than 4% over 2 days"], loser: ["Пара не на відпочинку після збитків", "Pair not resting after losses"],
 };
 const FAIL: Record<CheckId, Words> = {
   confidence: ["впевненість нижча за 55%", "confidence is under 55%"], fresh: ["ціна застаріла", "the price is stale"], token: ["токен не пройшов відбір", "the token failed screening"], stop: ["stop-loss надто близько або далеко", "the stop-loss is too near or too far"],
@@ -34,6 +35,7 @@ const FAIL: Record<CheckId, Words> = {
   liquidity: ["замало ліквідності", "too little liquidity"], pause: ["пауза після серії збитків", "paused after a losing streak"], reentry: ["цю пару щойно закрито", "this pair was just closed"],
   openrisk: ["вичерпано ризик на всі відкриті угоди", "the risk for all open trades is used up"], edge: ["очікуваний рух не окупить витрат із запасом", "the expected move does not cover costs with a margin"], regime: ["ринок зараз не для цієї стратегії", "the market does not suit this strategy now"],
   kind: ["забагато схожих токенів у портфелі", "too many similar tokens held"], pace: ["вичерпано кількість угод на день", "today's number of trades is used up"],
+  drawdown: ["рахунок просів на 4% за 2 дні, нові угоди чекають", "the account is down 4% over 2 days, so new trades wait"], loser: ["пара втрачала кілька разів й відпочиває добу", "the pair keeps losing and rests for a day"],
 };
 const RISK: Record<RiskCode, Words> = {
   falling: ["ціна в падінні", "the price is falling"], late: ["рух уже розігрітий, вхід може бути запізнім", "the move is already hot, so the entry may be late"], quiet: ["об'єм слабкий, рух може не втриматися", "volume is weak, so the move may not hold"],

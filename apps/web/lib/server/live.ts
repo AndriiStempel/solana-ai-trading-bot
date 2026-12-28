@@ -9,6 +9,10 @@ import { BAR } from "../terminal/signals";
 import type { Candle, Trade } from "../terminal/types";
 import { SOL_MINT, type Phase } from "../terminal/world";
 import { claudeProposals, claudeReady } from "./claude";
+import { grokProposals, grokReady } from "./grok";
+
+/** Claude decides when both keys are set, unless ANALYST=grok. */
+const analyst = (): engine.Author => (grokReady() && (process.env.ANALYST === "grok" || !claudeReady()) ? "grok" : claudeReady() ? "claude" : "rules");
 
 const DIR = process.env.DATA_DIR ?? "data/live";
 const TTL: Record<Interval, number> = { "1m": 30_000, "5m": 60_000, "15m": 120_000, "1h": 300_000, "4h": 600_000, "1d": 1_800_000 };
@@ -97,15 +101,14 @@ class Live {
       for (const c of list) await this.feed.depthOf(c.pair.mint, 10 * 60_000);
       const equity = engine.equity(this.state, this.feed.market());
       const { maxTradeUsd, sideways } = this.state.limits;
-      let by: engine.Author = "rules";
+      const by = analyst();
       let proposals = ruleProposals(list, equity, this.state.limits);
-      if (claudeReady() && list.length) {
-        by = "claude";
+      if (by !== "rules" && list.length) {
         try {
-          proposals = await claudeProposals(list, { equity, cash: this.state.vault?.USDC ?? 0, maxTradeUsd, marketRegime: this.feed.feature(SOL_MINT)?.regime ?? "unknown", sideways });
+          proposals = await (by === "grok" ? grokProposals : claudeProposals)(list, { equity, cash: this.state.vault?.USDC ?? 0, maxTradeUsd, marketRegime: this.feed.feature(SOL_MINT)?.regime ?? "unknown", sideways });
         } catch (e) {
           proposals = [];
-          this.problem = `claude: ${e instanceof Error ? e.message : e}`;
+          this.problem = `${by}: ${e instanceof Error ? e.message : e}`;
         }
       }
       this.commit(engine.runCycle(this.state, cycle, by, proposals, this.feed.market()));
@@ -124,7 +127,7 @@ class Live {
   view() {
     return {
       mode: "live" as const, now: Date.now(), rows: this.feed.rows(), state: { ...this.state, equity: this.state.equity.slice(-600), decisions: this.state.decisions.slice(0, 60), closed: this.state.closed.slice(0, 200) }, phase: this.phase(),
-      analyst: (claudeReady() ? "claude" : "rules") as engine.Author, problem: this.problem, pending: this.feed.pending,
+      analyst: analyst(), problem: this.problem, pending: this.feed.pending,
     };
   }
 

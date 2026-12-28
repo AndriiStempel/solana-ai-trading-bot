@@ -1,23 +1,8 @@
 import Anthropic from "@anthropic-ai/sdk";
 import { zodOutputFormat } from "@anthropic-ai/sdk/helpers/zod";
-import { z } from "zod";
 import { buildPrompt, parseAnswer, type Candidate } from "../terminal/analyst";
 import type { Proposal } from "../terminal/engine";
-
-const Answer = z.object({
-  decisions: z.array(
-    z.object({
-      id: z.string(),
-      action: z.enum(["buy", "sell", "hold"]),
-      stop_loss: z.number(),
-      take_profit: z.number(),
-      confidence: z.number(),
-      why: z.string(),
-      why_not: z.string(),
-      invalidation: z.string(),
-    }),
-  ),
-});
+import { Answer } from "./answer";
 
 export const claudeReady = () => !!process.env.ANTHROPIC_API_KEY;
 

@@ -67,6 +67,27 @@ describe("new checks", () => {
   });
 });
 
+describe("rest after losses", () => {
+  const m = (now = NOW) => market({ AAA: { price: 100 } }, now);
+  test("no new trades after a fall of 4% in two days; a withdrawal is not a loss", () => {
+    const s = funded(10_000);
+    const at = (value: number, hours: number) => ({ ...s, equity: [{ t: NOW - hours * HOUR, value, net: s.net }] });
+    expect(failed(run(at(10_500, 3), [buy("AAA")], m()))).toEqual(["drawdown"]);
+    expect(run(at(10_300, 3), [buy("AAA")], m()).positions).toHaveLength(1);
+    expect(run(at(10_500, 49), [buy("AAA")], m()).positions).toHaveLength(1);
+    const less = e.withdraw({ ...s, equity: [{ t: NOW - HOUR, value: 10_000, net: 10_000 }] }, "USDC", 2_000, m());
+    expect(e.drawdown(less, m())).toBeCloseTo(0);
+  });
+  test("a pair that lost twice rests for a day, a pair in profit does not", () => {
+    const closed = (pnl: number[]) => pnl.map((x, i) => ({ mint: "AAA", pnl: x, closedAt: NOW - (4 + i) * HOUR }) as e.Closed);
+    const s = (pnl: number[]) => ({ ...funded(), closed: closed(pnl) });
+    expect(failed(run(s([-5, -5]), [buy("AAA")], m()))).toEqual(["loser"]);
+    expect(run(s([-5]), [buy("AAA")], m()).positions).toHaveLength(1);
+    expect(run(s([-5, 9]), [buy("AAA")], m()).positions).toHaveLength(1);
+    expect(run(s([-5, -5]), [buy("AAA")], m(NOW + 21 * HOUR)).positions).toHaveLength(1);
+  });
+});
+
 describe("two strategies", () => {
   const cheap = features({ regime: "range", deviation: -2.5, rsi: 28, mean: 1.05, score: 30 });
   const sideways = { ...e.SIX_LIMITS, sideways: true };

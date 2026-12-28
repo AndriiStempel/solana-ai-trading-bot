@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { Account } from "@/components/account";
+import { Fresh } from "@/components/fresh";
 import { History } from "@/components/history";
 import { Landing } from "@/components/landing";
 import { Overview } from "@/components/overview";
@@ -18,7 +19,7 @@ declare global {
   }
 }
 
-const PAGES: Record<string, () => React.JSX.Element> = { "/overview": Overview, "/terminal": Terminal, "/account": Account, "/results": Results, "/history": History, "/settings": Settings };
+const PAGES: Record<string, () => React.JSX.Element> = { "/overview": Overview, "/terminal": Terminal, "/fresh": Fresh, "/account": Account, "/results": Results, "/history": History, "/settings": Settings };
 
 function App() {
   const path = usePathname();

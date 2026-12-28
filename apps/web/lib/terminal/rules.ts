@@ -13,9 +13,11 @@ export type Rules = {
   groups: boolean;
   /** A cap on trades per day. */
   pace: boolean;
+  /** Rest after a deep fall of the account, and for a pair that keeps losing. The ideas come from Freqtrade's protections; the code is our own. */
+  guards: boolean;
 };
-export const RULES: Rules = { sizing: true, edge: true, regime: true, groups: true, pace: true };
-export const OLD_RULES: Rules = { sizing: false, edge: false, regime: false, groups: false, pace: false };
+export const RULES: Rules = { sizing: true, edge: true, regime: true, groups: true, pace: true, guards: true };
+export const OLD_RULES: Rules = { sizing: false, edge: false, regime: false, groups: false, pace: false, guards: false };
 
 /* Fixed on 28 December 2026, before the rules were run on any data. */
 /** Target distance against the round-trip cost. */
@@ -24,3 +26,7 @@ export const MIN_EDGE = 4;
 export const TREND_EFFICIENCY = 0.3;
 /** Standard deviations below the average, and RSI, at which a sideways market counts as cheap. */
 export const RANGE_ENTRY = { deviations: 2, rsi: 35 };
+/** No new trades while the result is this share of the account below its best point of the last `hours`. */
+export const DRAWDOWN = { share: 0.04, hours: 48 };
+/** After this many closed trades that lost money together within `days`, a pair rests for `restHours`. */
+export const LOSER = { trades: 2, days: 3, restHours: 24 };

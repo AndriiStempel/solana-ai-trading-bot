@@ -1,5 +1,5 @@
 import { NETWORK_FEE_USD } from "./fills";
-import { MIN_EDGE, RULES, type Rules } from "./rules";
+import { DRAWDOWN, LOSER, MIN_EDGE, RULES, type Rules } from "./rules";
 import type { Features, ReasonCode, Regime } from "./signals";
 import type { Block, Kind } from "./types";
 
@@ -66,9 +66,9 @@ export type Proposal = {
   whyNot?: string;
   invalidation?: string;
 };
-export type CheckId = "confidence" | "fresh" | "token" | "stop" | "reward" | "size" | "cash" | "slots" | "held" | "daily" | "slippage" | "liquidity" | "pause" | "reentry" | "openrisk" | "edge" | "regime" | "kind" | "pace";
+export type CheckId = "confidence" | "fresh" | "token" | "stop" | "reward" | "size" | "cash" | "slots" | "held" | "daily" | "slippage" | "liquidity" | "pause" | "reentry" | "openrisk" | "edge" | "regime" | "kind" | "pace" | "drawdown" | "loser";
 export type Check = { id: CheckId; ok: boolean };
-export type Author = "rules" | "claude";
+export type Author = "rules" | "claude" | "grok";
 export type Decision = Omit<Proposal, "mint"> & { id: string; t: number; mint: string; sym: string; by: Author; score: number; rsi: number; checks: Check[]; /** Loss at the stop, costs included. */ worstUsd: number; outcome: "opened" | "closed" | "hold" | "blocked" };
 export type ExitReason = "stop" | "take" | "trail" | "time" | "signal" | "liquidity" | "ai" | "manual" | "withdraw";
 export type Position = { id: string; mint: string; sym: string; units: number; cost: number; entry: number; stop: number; take: number; risk: number; peak: number; openedAt: number; entryLiq: number; by: Author; strategy: Strategy; kind: Kind; /** Price on screen when the trade was decided; entry is what the fill cost. */ quoted: number; sol: number };
@@ -255,6 +255,19 @@ export function manage(s0: State, m: Market): State {
   return s.positions.length < s0.positions.length ? mark(s, m) : s;
 }
 
+/** How far the result is below its best point of the last two days, as a share of the account. Deposits and withdrawals do not count. */
+export function drawdown(s: State, m: Market): number {
+  const value = equity(s, m);
+  const best = s.equity.reduce((a, p) => (m.now - p.t <= DRAWDOWN.hours * HOUR ? Math.max(a, p.value - p.net) : a), value - s.net);
+  const fall = best - (value - s.net);
+  return fall > 0 ? fall / Math.max(value + fall, 1) : 0;
+}
+/** The pair has lost money over its recent trades and is still resting. */
+function resting(s: State, mint: string, now: number): boolean {
+  const recent = s.closed.filter((c) => c.mint === mint && now - c.closedAt <= LOSER.days * DAY);
+  return recent.length >= LOSER.trades && recent.reduce((a, c) => a + c.pnl, 0) < 0 && now - recent[0].closedAt < LOSER.restHours * HOUR;
+}
+
 const today = (t: number, now: number) => Math.floor(t / DAY) === Math.floor(now / DAY);
 
 export function check(s: State, p: Proposal, m: Market, rules: Rules = RULES): Check[] {
@@ -284,6 +297,7 @@ export function check(s: State, p: Proposal, m: Market, rules: Rules = RULES): C
     ...(rules.regime ? [{ id: "regime" as const, ok: (p.strategy === "trend" ? q?.features?.regime === "up" : s.limits.sideways && q?.features?.regime === "range") && m.regime !== "down" }] : []),
     ...(rules.groups ? [{ id: "kind" as const, ok: s.positions.filter((x) => x.kind === q?.kind).length < s.limits.maxPerKind }] : []),
     ...(rules.pace ? [{ id: "pace" as const, ok: [...s.positions, ...s.closed].filter((x) => today(x.openedAt, m.now)).length < s.limits.maxTradesPerDay }] : []),
+    ...(rules.guards ? [{ id: "drawdown" as const, ok: drawdown(s, m) < DRAWDOWN.share }, { id: "loser" as const, ok: !resting(s, p.mint, m.now) }] : []),
   ];
 }
 

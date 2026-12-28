@@ -1,5 +1,5 @@
 /** The static build has no server, so each route becomes a plain #name. The overview opens first. */
-const NAMES: Record<string, string> = { "/": "home", "/overview": "overview", "/terminal": "terminal", "/account": "vault", "/results": "backtest", "/history": "history", "/settings": "preferences" };
+const NAMES: Record<string, string> = { "/": "home", "/overview": "overview", "/terminal": "terminal", "/fresh": "fresh", "/account": "vault", "/results": "backtest", "/history": "history", "/settings": "preferences" };
 /* Links inside the landing page (#how, #fees) must not leave it. */
 const LANDING = ["home", "how", "security", "fees", "risks"];
 

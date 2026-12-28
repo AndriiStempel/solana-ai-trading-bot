@@ -11,11 +11,12 @@ const limiter = new Limiter(key ? 1_050 : 2_100, 4);
 const quotes = new Limiter(key ? 1_050 : 3_000, 6);
 const headers: Record<string, string> = key ? { "x-api-key": key } : {};
 
-type Stats = { priceChange?: number; buyVolume?: number; sellVolume?: number } | null | undefined;
+type Stats = { priceChange?: number; buyVolume?: number; sellVolume?: number; numBuys?: number; numSells?: number } | null | undefined;
 export type JupToken = {
   id: string; name: string; symbol: string; decimals: number; tags?: string[] | null; usdPrice?: number | null; liquidity?: number | null;
-  holderCount?: number | null; organicScore?: number; stats1h?: Stats; stats24h?: Stats;
-  audit?: { isSus?: boolean; mintAuthorityDisabled?: boolean; freezeAuthorityDisabled?: boolean; topHoldersPercentage?: number } | null;
+  holderCount?: number | null; organicScore?: number; stats5m?: Stats; stats1h?: Stats; stats24h?: Stats;
+  audit?: { isSus?: boolean; mintAuthorityDisabled?: boolean; freezeAuthorityDisabled?: boolean; topHoldersPercentage?: number; devMints?: number; devBalancePercentage?: number } | null;
+  launchpad?: string | null; firstPool?: { createdAt?: string } | null;
 };
 
 const volume = (s: Stats) => (s?.buyVolume ?? 0) + (s?.sellVolume ?? 0);
@@ -36,7 +37,7 @@ function block(t: JupToken): Block | null {
 }
 
 /** Text from token metadata is written by strangers: keep it short, printable and single-line. */
-const clean = (s: string, max: number) => s.replace(/[^\p{L}\p{N}\p{P}\p{S} ]/gu, "").trim().slice(0, max);
+export const clean = (s: string, max: number) => s.replace(/[^\p{L}\p{N}\p{P}\p{S} ]/gu, "").trim().slice(0, max);
 
 export function selectPairs(tokens: JupToken[]): Pair[] {
   const seen = new Set<string>();
@@ -69,6 +70,11 @@ export function selectPairs(tokens: JupToken[]): Pair[] {
 
 /** The most traded verified tokens on Solana. One call covers the whole list. */
 export const fetchPairs = async (): Promise<Pair[]> => selectPairs(await limiter.json<JupToken[]>(`${HOST}/tokens/v2/tag?query=verified`, { headers }));
+
+/** The 30 newest tokens on Solana. */
+export const fetchRecent = () => limiter.json<JupToken[]>(`${HOST}/tokens/v2/recent`, { headers, tries: 1 });
+/** Up to 100 tokens by address. */
+export const fetchTokens = (mints: string[]) => limiter.json<JupToken[]>(`${HOST}/tokens/v2/search?query=${mints.slice(0, 100).join(",")}`, { headers, tries: 1 });
 
 /** Current prices, 50 mints per call. A mint without a reliable price is left out. */
 export async function fetchPrices(mints: string[]): Promise<Record<string, number>> {

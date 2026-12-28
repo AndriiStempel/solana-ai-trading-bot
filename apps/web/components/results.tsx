@@ -18,7 +18,7 @@ export function Results() {
   const [span, setSpan] = useState<Span>("november");
   useEffect(() => {
     let on = true;
-    fetch(framed ? "experiment.json" : "/experiment.json").then((r) => (r.ok ? r.json() : Promise.reject())).then((v: Experiment) => on && (v.six?.november.quality ? setX(v) : setFailed(true))).catch(() => on && setFailed(true));
+    fetch(framed ? "experiment.json" : "/experiment.json").then((r) => (r.ok ? r.json() : Promise.reject())).then((v: Experiment) => on && (v.unguarded?.november.quality ? setX(v) : setFailed(true))).catch(() => on && setFailed(true));
     return () => void (on = false);
   }, [framed]);
   if (failed) return <Page title={t("Перевірка на історії", "Backtest")}><p>{t("Результати не завантажилися. Оновіть сторінку.", "The results did not load. Refresh the page.")}</p></Page>;
@@ -39,7 +39,7 @@ export function Results() {
   const money = (v: number) => <span className="whitespace-nowrap">{signedUsd(lang, v)}</span>;
   const own = (o: Outcome, k: "trend" | "range") => (o.strategies[k].trades ? <><span className={tone(o.strategies[k].pnl)}>{signedUsd(lang, o.strategies[k].pnl)}</span> <span className="whitespace-nowrap font-normal text-mute">× {o.strategies[k].trades}</span></> : "–");
   const lost: Verdict[] = ["market", "costs", "early", "pick"];
-  const names: [keyof Experiment["single"], string][] = [["sizing", t("Розмір від збитку", "Size from the loss")], ["edge", t("Рух перекриває витрати", "Move covers the costs")], ["regime", t("Режим ринку і дві стратегії", "Market regime, two strategies")], ["groups", t("Не більше 3 схожих токенів", "At most 3 similar tokens")], ["pace", t("Не більше 8 угод на день", "At most 8 trades a day")]];
+  const names: [keyof Experiment["single"], string][] = [["sizing", t("Розмір від збитку", "Size from the loss")], ["edge", t("Рух перекриває витрати", "Move covers the costs")], ["regime", t("Режим ринку і дві стратегії", "Market regime, two strategies")], ["groups", t("Не більше 3 схожих токенів", "At most 3 similar tokens")], ["pace", t("Не більше 8 угод на день", "At most 8 trades a day")], ["guards", t("Відпочинок після збитків", "Rest after losses")]];
 
   return (
     <Page title={title}>
@@ -73,7 +73,7 @@ export function Results() {
           ])}
         </section>
         <section><h2 className="m-0 mb-2 text-lg">{t("Що дає кожна зміна окремо", "What each change does by itself")}</h2>
-          {table([t("Старі правила плюс", "Old rules plus"), ...SPANS.map((k) => day(lang, x.after[k].from))], [[t("нічого", "nothing"), ...SPANS.map((k) => pct(x.before[k].ret))], ...names.map(([k, n]) => [n, ...SPANS.map((s) => pct(x.single[k][s]))]), [t("усе разом", "all of them"), ...SPANS.map((k) => pct(x.sideways[k].ret))], [t("усе, без угод у русі вбік", "all, without sideways trades"), ...SPANS.map((k) => pct(x.six[k].ret))], [t("те саме, до 18 позицій (зараз)", "the same, up to 18 positions (now)"), ...SPANS.map((k) => pct(x.after[k].ret))]])}
+          {table([t("Старі правила плюс", "Old rules plus"), ...SPANS.map((k) => day(lang, x.after[k].from))], [[t("нічого", "nothing"), ...SPANS.map((k) => pct(x.before[k].ret))], ...names.map(([k, n]) => [n, ...SPANS.map((s) => pct(x.single[k][s]))]), [t("усе разом", "all of them"), ...SPANS.map((k) => pct(x.sideways[k].ret))], [t("усе, без угод у русі вбік", "all, without sideways trades"), ...SPANS.map((k) => pct(x.six[k].ret))], [t("те саме, до 18 позицій", "the same, up to 18 positions"), ...SPANS.map((k) => pct(x.unguarded[k].ret))], [t("і з відпочинком після збитків (зараз)", "and with the rest after losses (now)"), ...SPANS.map((k) => pct(x.after[k].ret))]])}
         </section>
         <section><h2 className="m-0 mb-2 text-lg">{t("Чому цьому не варто вірити на слово", "Why not to take this at face value")}</h2>
           <ul className="m-0 grid list-disc gap-2 pl-5 text-soft">

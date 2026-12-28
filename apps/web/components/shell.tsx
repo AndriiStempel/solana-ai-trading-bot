@@ -67,11 +67,11 @@ function Strip({ view }: { view: View }) {
     );
   }
   const here = backend instanceof BrowserBackend;
-  const bad = view.problem === "elsewhere" ? t("Бот працює в іншій вкладці. Щоб повернути його сюди, оновіть сторінку.", "The bot is running in another tab. Refresh this page to bring it back here.") : view.problem === "offline" ? t("Немає зв'язку із сервером. Дані на екрані застаріли.", "The server is unreachable. What you see is out of date.") : view.problem?.startsWith("claude") ? t("Claude не відповів, тож цикл пройшов без угод.", "Claude did not answer, so the cycle made no trades.") : view.problem ? t("Джерело даних відповідає з перебоями. За застарілими цінами бот не торгує.", "A data source is struggling. The bot does not trade on stale prices.") : null;
+  const bad = view.problem === "elsewhere" ? t("Бот працює в іншій вкладці. Щоб повернути його сюди, оновіть сторінку.", "The bot is running in another tab. Refresh this page to bring it back here.") : view.problem === "offline" ? t("Немає зв'язку із сервером. Дані на екрані застаріли.", "The server is unreachable. What you see is out of date.") : /^(claude|grok):/.test(view.problem ?? "") ? t("Модель AI не відповіла, тож цикл пройшов без угод.", "The AI model did not answer, so the cycle made no trades.") : view.problem ? t("Джерело даних відповідає з перебоями. За застарілими цінами бот не торгує.", "A data source is struggling. The bot does not trade on stale prices.") : null;
   return (
     <div className="no-bar flex h-10 items-center gap-3 overflow-x-auto whitespace-nowrap border-b border-line px-4 text-[15px] text-soft">
       <span><b className="text-gain">{t("Наживо", "Live")}</b> {t("реальні ціни, віртуальні гроші", "real prices, virtual money")}</span>
-      <span>{view.analyst === "claude" ? t("Рішення: Claude", "Decisions: Claude") : here ? t("Бот працює, поки сторінку відкрито", "The bot works while this page is open") : t("Рішення: правила, ключ Claude не задано", "Decisions: rules, no Claude key set")}</span>
+      <span>{view.analyst !== "rules" ? t("Рішення:", "Decisions:") + (view.analyst === "grok" ? " Grok" : " Claude") : here ? t("Бот працює, поки сторінку відкрито", "The bot works while this page is open") : t("Рішення: правила, ключ AI не задано", "Decisions: rules, no AI key set")}</span>
       {view.pending > 0 && <span className="num">{t(`Історію ще завантажую: ${view.pending} пар`, `Loading history: ${view.pending} pairs left`)}</span>}
       {bad && <span className="font-semibold text-warn">{bad}</span>}
     </div>
@@ -83,7 +83,7 @@ export function Shell({ children }: { children: ReactNode }) {
   const path = usePathname();
   const [more, setMore] = useState(false);
   useEffect(() => setMore(false), [path, tab]);
-  const pages: [string, string][] = [["/overview", t("Огляд", "Overview")], ["/terminal", t("Термінал", "Terminal")], ["/account", t("Сейф", "Vault")], ["/results", t("Перевірка", "Backtest")], ["/history", t("Історія", "History")], ["/settings", t("Налаштування", "Settings")]];
+  const pages: [string, string][] = [["/overview", t("Огляд", "Overview")], ["/terminal", t("Термінал", "Terminal")], ["/fresh", t("Нові монети", "New coins")], ["/account", t("Сейф", "Vault")], ["/results", t("Перевірка", "Backtest")], ["/history", t("Історія", "History")], ["/settings", t("Налаштування", "Settings")]];
   const phone: [PhoneTab, string, LucideIcon][] = [["chart", t("Графік", "Chart"), CandlestickChart], ["pairs", t("Пари", "Pairs"), List], ["ai", "AI", Sparkles], ["trades", t("Угоди", "Trades"), ArrowLeftRight]];
   const terminal = path === "/terminal";
   const value = view ? vaultValue(view) : 0;

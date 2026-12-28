@@ -1,6 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 
-const PAGES = ["/", "/overview", "/terminal", "/account", "/results", "/history", "/settings"];
+const PAGES = ["/", "/overview", "/terminal", "/fresh", "/account", "/results", "/history", "/settings"];
 const phone = (page: Page) => page.viewportSize()!.width < 1100;
 const dialog = (page: Page) => page.getByRole("dialog");
 const amount = (text: string) => Number(text.replace(/[^\d,]/g, "").replace(",", "."));
@@ -27,6 +27,17 @@ async function money(page: Page, name: "Поповнити" | "Вивести", 
   await dialog(page).getByRole("button", { name: "Підписати" }).click();
   await dialog(page).getByRole("button", { name: "Готово" }).click();
 }
+
+/** The page of new coins is the only one that reads live data, so it gets one made-up coin here. */
+test.beforeEach(({ context }) => context.route("https://api.jup.ag/tokens/**", (r) => r.fulfill({ json: [{ id: "So1anaTestCoin1111111111111111111111111pump", name: "Test", symbol: "TESTCOIN", decimals: 6, usdPrice: 0.000002, liquidity: 1_800, launchpad: "pump.fun", firstPool: { createdAt: new Date().toISOString() }, stats5m: { numBuys: 12, numSells: 28 }, audit: { mintAuthorityDisabled: true, freezeAuthorityDisabled: true, devMints: 16_054 } }] })));
+test("нові монети: видно ознаки шахрайства і тиск продавців, купити нічого не можна", async ({ page }) => {
+  await page.goto("/fresh");
+  const row = page.getByRole("list", { name: "Нові монети" }).getByRole("listitem");
+  await expect(row).toContainText("TESTCOIN");
+  await expect(row).toContainText(/творець штампує монети \(16.054\)/);
+  await expect(row).toContainText("40 угод, продажів 70%");
+  await expect(row.getByRole("button")).toHaveCount(0);
+});
 
 for (const path of PAGES) {
   test(`${path}: без помилок і без горизонтального прокручування`, async ({ page }) => {
