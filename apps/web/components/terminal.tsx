@@ -1,7 +1,7 @@
 "use client";
 
 import { ArrowUpDown, Radar, Search, Sparkles, TriangleAlert } from "lucide-react";
-import { memo, useDeferredValue, useMemo, useState, type ReactNode } from "react";
+import { memo, useDeferredValue, useMemo, useRef, useState, type ReactNode } from "react";
 import type { Tf, View } from "@/lib/client/backend";
 import { ReplayBackend } from "@/lib/client/replay";
 import { compact, dateTime, num, price, signedPct, time, usd, type Lang } from "@/lib/format";
@@ -14,6 +14,7 @@ import { Chart, type Tools } from "./chart";
 import { Core } from "./core";
 import { TimeChart } from "./equity";
 import { Deals, DecisionRow, Journal, Positions, Stats } from "./lists";
+import { Divider, usePanels } from "./panels";
 import { useStore, type PhoneTab } from "./providers";
 import { Button, cx, Empty, Skeleton, Tabs, tone } from "./ui";
 
@@ -170,13 +171,13 @@ function Market({ view, row }: { view: View; row: Row }) {
   const idea = last && view.now - last.t < 4 * 3_600_000 && !closed.some((c) => c.openedAt >= last.t) ? last : null;
   const chip = (on: boolean) => cx("min-h-9 rounded-md px-2.5 text-[15px] font-semibold", on ? "bg-raised text-ink" : "text-mute hover:text-ink");
   return (
-    <section className="flex min-h-0 min-w-0 flex-1 flex-col" aria-label={t("Графік", "Chart")}>
+    <section className="@container flex min-h-0 min-w-0 flex-1 flex-col" aria-label={t("Графік", "Chart")}>
       <header className="flex flex-wrap items-center gap-x-3 gap-y-1 px-4 py-2 sm:gap-x-5">
         <h1 className="m-0 text-xl">{row.sym}<span className="hidden text-mute sm:inline">/USDC</span></h1>
         <span className="num text-2xl leading-none font-bold">{price(lang, row.price)}</span>
         <span className={cx("num text-lg font-semibold", tone(row.ch24h))}>{signedPct(lang, row.ch24h)}</span>
-        <span className="num hidden text-[15px] text-soft lg:inline">{t("Об'єм", "Volume")} {compact(lang, row.vol24h)}</span>
-        <span className="num hidden text-[15px] text-soft lg:inline">{t("Ліквідність", "Liquidity")} {compact(lang, row.liq)}</span>
+        <span className="num hidden text-[15px] text-soft @min-[620px]:inline">{t("Об'єм", "Volume")} {compact(lang, row.vol24h)}</span>
+        <span className="num hidden text-[15px] text-soft @min-[780px]:inline">{t("Ліквідність", "Liquidity")} {compact(lang, row.liq)}</span>
         {stale(row, view.now) && <span className="font-semibold text-warn">{t(`Ціна застаріла, ${time(lang, row.at)}. Бот за нею не торгує.`, `Stale price from ${time(lang, row.at)}. The bot will not trade on it.`)}</span>}
         <button type="button" aria-pressed={radar} onClick={() => setRadar(!radar)} className={cx("ml-auto flex min-h-10 items-center gap-2 rounded-md px-3 font-semibold", radar ? "bg-peach text-bg" : "bg-raised hover:bg-line")}><Radar size={18} aria-hidden />{t("Радар", "Radar")}</button>
       </header>
@@ -227,25 +228,35 @@ export function Equity({ view, height }: { view: View; height: number }) {
 }
 
 export function Terminal() {
-  const { view, pick, tab, radar } = useStore();
-  const { t } = useStore();
+  const { t, view, pick, tab, radar } = useStore();
+  const box = useRef<HTMLDivElement>(null);
+  const panels = usePanels(box);
   const [side, setSide] = useState<"depth" | "tape">("depth");
   const row = view!.rows.find((r) => r.mint === pick) ?? view!.rows[0];
-  if (!row) return <div className="p-6"><Skeleton className="h-96" /><p className="text-soft">{t("Завантажую 200 пар…", "Loading 200 pairs…")}</p></div>;
   const on = (x: PhoneTab) => (tab === x ? "flex" : "hidden");
+  /* A folded panel leaves the page for the keyboard and screen readers too. */
+  const folded = (size: number) => !size && "wide:invisible";
   return (
-    <div className="flex h-[calc(100dvh-var(--top)-64px-env(safe-area-inset-bottom))] min-h-0 flex-col divide-line wide:grid wide:h-[calc(100dvh-var(--top))] wide:grid-cols-[272px_minmax(0,1fr)_336px] wide:divide-x">
-      <Pairs view={view!} className={cx(on("pairs"), "flex-1 wide:flex")} />
-      <div className={cx("min-h-0 flex-1 flex-col wide:flex", tab === "chart" || tab === "trades" ? "flex" : "hidden")}>
-        <div className={cx("min-h-0 flex-1 flex-col wide:flex", on("chart"))}><Market view={view!} row={row} /></div>
-        <Dock view={view!} className={cx("wide:flex wide:h-[244px] wide:flex-none wide:border-t wide:border-line", on("trades"), "flex-1")} />
-      </div>
-      <aside aria-label={t("Панель AI", "AI panel")} className={cx("thin-bar min-h-0 flex-1 flex-col overflow-y-auto wide:flex", on("ai"))}>
-        {!radar && <Core className="h-[270px] shrink-0" />}
-        <Mind view={view!} row={row} />
-        <Tabs className="shrink-0 border-y border-line px-2" label={t("Глибина та угоди", "Depth and trades")} value={side} onChange={setSide} items={[["depth", t("Розрахункова глибина", "Estimated depth")], ["tape", t("Стрічка", "Tape")]]} />
-        <div className="shrink-0">{side === "depth" ? <DepthView row={row} /> : <Tape row={row} />}</div>
-      </aside>
+    <div ref={box} style={panels.style} className="flex h-[calc(100dvh-var(--top)-64px-env(safe-area-inset-bottom))] min-h-0 flex-col wide:grid wide:h-[calc(100dvh-var(--top))] wide:grid-cols-[var(--left)_auto_minmax(0,1fr)_auto_var(--right)] wide:grid-rows-[minmax(0,1fr)]">
+      {!row ? <div className="p-6 wide:col-span-5"><Skeleton className="h-96" /><p className="text-soft">{t("Завантажую 200 пар…", "Loading 200 pairs…")}</p></div> : (
+        <>
+          <Pairs view={view!} className={cx(on("pairs"), "min-w-0 flex-1 overflow-hidden wide:flex", folded(panels.sizes.left))} />
+          <Divider panels={panels} panel="left" label={t("Ширина списку пар", "Width of the pair list")} />
+          <div className={cx("min-h-0 min-w-0 flex-1 flex-col wide:flex", tab === "chart" || tab === "trades" ? "flex" : "hidden")}>
+            <div className={cx("min-h-0 flex-1 flex-col wide:flex", on("chart"))}><Market view={view!} row={row} /></div>
+            <Divider panels={panels} panel="dock" label={t("Висота панелі угод", "Height of the trades panel")} />
+            <Dock view={view!} className={cx("wide:flex wide:h-[var(--dock)] wide:flex-none wide:overflow-hidden", on("trades"), "flex-1", folded(panels.sizes.dock))} />
+          </div>
+          <Divider panels={panels} panel="right" label={t("Ширина панелі AI", "Width of the AI panel")} />
+          <aside aria-label={t("Панель AI", "AI panel")} className={cx("thin-bar min-h-0 min-w-0 flex-1 flex-col overflow-y-auto overflow-x-hidden wide:flex", on("ai"), folded(panels.sizes.right))}>
+            {!radar && <Core className="h-[270px] shrink-0 wide:h-[var(--core)]" />}
+            {!radar && <Divider panels={panels} panel="core" label={t("Висота ядра AI", "Height of the AI core")} className="mb-3" />}
+            <Mind view={view!} row={row} />
+            <Tabs className="shrink-0 border-y border-line px-2" label={t("Глибина та угоди", "Depth and trades")} value={side} onChange={setSide} items={[["depth", t("Розрахункова глибина", "Estimated depth")], ["tape", t("Стрічка", "Tape")]]} />
+            <div className="shrink-0">{side === "depth" ? <DepthView row={row} /> : <Tape row={row} />}</div>
+          </aside>
+        </>
+      )}
     </div>
   );
 }

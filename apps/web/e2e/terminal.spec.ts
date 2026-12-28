@@ -219,3 +219,35 @@ test("огляд: період змінює прибуток, угода вед�
   await deals.first().getByRole("link").click();
   await expect(page).toHaveURL(/terminal/);
 });
+
+test("розміри панелей: тягнуться, згортаються, запам'ятовуються і повертаються", async ({ page }) => {
+  test.skip(phone(page), "на телефоні кожна панель має свій екран");
+  await page.setViewportSize({ width: 1378, height: 611 });
+  await page.goto("/terminal");
+  const chart = page.getByTestId("chart");
+  const size = async () => (await chart.boundingBox())!;
+  await expect(chart).toBeVisible();
+  const start = await size();
+  expect(start.height).toBeGreaterThan(180);
+  const drag = async (name: string, dx: number, dy: number) => {
+    const b = (await page.getByRole("separator", { name }).boundingBox())!;
+    await page.mouse.move(b.x + b.width / 2, b.y + b.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(b.x + b.width / 2 + dx, b.y + b.height / 2 + dy, { steps: 6 });
+    await page.mouse.up();
+  };
+  await drag("Висота панелі угод", 0, 50);
+  await expect.poll(async () => (await size()).height).toBeCloseTo(start.height + 50, 0);
+  await drag("Ширина панелі AI", 60, 0);
+  await expect.poll(async () => (await size()).width).toBeCloseTo(start.width + 60, 0);
+  await drag("Ширина списку пар", -260, 0);
+  await expect(page.getByTestId("pairs")).toBeHidden();
+  const wide = await size();
+  await expect.poll(async () => (await chart.locator("canvas").first().boundingBox())!.width).toBeGreaterThan(wide.width * 0.8);
+  await page.reload();
+  await expect.poll(async () => (await size()).width).toBeCloseTo(wide.width, 0);
+  await page.getByRole("separator", { name: "Ширина списку пар" }).press("Enter");
+  await expect(page.getByTestId("pairs")).toBeVisible();
+  for (const name of ["Ширина панелі AI", "Висота панелі угод"]) await page.getByRole("separator", { name }).dblclick();
+  await expect.poll(size).toEqual(start);
+});

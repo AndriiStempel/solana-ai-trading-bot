@@ -35,16 +35,16 @@ export function Positions({ view }: { view: View }) {
   const rows = new Map(view.rows.map((r) => [r.mint, r]));
   if (!view.state.positions.length) return <Empty>{t("Відкритих позицій немає. Бот чекає на сильний сигнал.", "No open positions. The bot is waiting for a strong signal.")}</Empty>;
   return (
-    <ul className="m-0 list-none divide-y divide-line p-0">
+    <ul className="@container m-0 list-none divide-y divide-line p-0">
       {view.state.positions.map((p) => {
         const now = rows.get(p.mint)?.price ?? p.entry;
         const pnl = p.units * now - p.cost;
         return (
-          <li key={p.id} className="grid grid-cols-[1fr_1fr_auto] items-center gap-x-4 gap-y-2 px-4 py-2.5 md:grid-cols-[1fr_1fr_1fr_minmax(150px,1.6fr)_auto]">
+          <li key={p.id} className="grid grid-cols-[1fr_1fr_auto] items-center gap-x-4 gap-y-2 px-4 py-2.5 @min-[640px]:grid-cols-[0.8fr_1.2fr_1.1fr_minmax(110px,1.2fr)_auto]">
             <button type="button" onClick={() => (setPick(p.mint), setTab("chart"), setRadar(false))} className="min-w-0 text-left"><b className="block truncate text-lg leading-tight">{p.sym}</b><span className="text-sm text-mute">{time(lang, p.openedAt)} · {p.by === "claude" ? "Claude" : t("правила", "rules")}</span></button>
-            <Cell label={t("Вхід і ціна зараз", "Entry and price now")} className="hidden md:block">{price(lang, p.entry)} <span className="font-normal text-soft">{price(lang, now)}</span></Cell>
+            <Cell label={t("Вхід і ціна зараз", "Entry and price now")} className="hidden @min-[640px]:block">{price(lang, p.entry)} <span className="font-normal text-soft">{price(lang, now)}</span></Cell>
             <Cell label={`${t("Результат", "Result")} · ${usd(lang, p.cost, 0)}`}><span className={tone(pnl)}>{signedUsd(lang, pnl)} <span className="font-normal">{signedPct(lang, pnl / p.cost)}</span></span></Cell>
-            <div className="order-last col-span-3 md:order-none md:col-span-1"><Rail p={p} now={now} /></div>
+            <div className="order-last col-span-3 @min-[640px]:order-none @min-[640px]:col-span-1"><Rail p={p} now={now} /></div>
             <button type="button" onClick={() => void act({ type: "close", id: p.id })} aria-label={t(`Закрити позицію ${p.sym}`, `Close ${p.sym} position`)} className="min-h-10 rounded-md bg-raised px-3 font-semibold hover:bg-line">{t("Закрити", "Close")}</button>
           </li>
         );
