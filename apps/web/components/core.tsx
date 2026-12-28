@@ -279,11 +279,11 @@ export function Core({ radar = false, onPick, className }: { radar?: boolean; on
 
   return (
     <div ref={box} className={`relative overflow-hidden ${className ?? ""}`} onPointerMove={(e) => radar && setHover(find(e))} onPointerLeave={() => setHover(null)} onClick={(e) => { const hit = radar && find(e); if (hit) onPick?.(hit.row.mint); }} style={{ cursor: hover ? "pointer" : undefined }}>
-      <canvas ref={canvas} data-scene={scene} className="absolute inset-0 size-full" role="img" aria-label={radar ? t(`Радар: ${view?.rows.length ?? 0} пар, сильних сигналів ${count}. Те саме є у списку пар.`, `Radar: ${view?.rows.length ?? 0} pairs, ${count} strong signals. The pair list holds the same data.`) : phaseText(t, view?.phase ?? "off")} />
+      <canvas ref={canvas} data-scene={scene} className="absolute inset-0 size-full" role="img" aria-label={radar ? t(`Радар: ${view?.rows.length ?? 0} пар, сильних сигналів ${count}. Те саме є у списку пар.`, `Radar: ${view?.rows.length ?? 0} pairs, ${count} strong signals. The pair list holds the same data.`, `Радар: ${view?.rows.length ?? 0} пар, сильных сигналов ${count}. То же есть в списке пар.`) : phaseText(t, view?.phase ?? "off")} />
       {hover && (
         <div className="num pointer-events-none absolute z-10 rounded-md border border-line bg-raised px-3 py-1.5 text-[15px] whitespace-nowrap" style={{ left: Math.min(hover.x + 12, (box.current?.clientWidth ?? 300) - 170), top: Math.max(4, hover.y - 54) }}>
           <b>{hover.row.sym}</b> <span className={hover.row.ch24h >= 0 ? "text-gain" : "text-loss"}>{signedPct(lang, hover.row.ch24h)}</span>
-          <div className="text-soft">{hover.row.score === null ? t("ще немає історії", "no history yet") : t(`оцінка ${hover.row.score}`, `score ${hover.row.score}`)}</div>
+          <div className="text-soft">{hover.row.score === null ? t("ще немає історії", "no history yet", "истории пока нет") : t(`оцінка ${hover.row.score}`, `score ${hover.row.score}`, `оценка ${hover.row.score}`)}</div>
         </div>
       )}
     </div>

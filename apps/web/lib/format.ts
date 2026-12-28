@@ -1,5 +1,6 @@
-export type Lang = "uk" | "en";
-const locale = (lang: Lang) => (lang === "uk" ? "uk-UA" : "en-US");
+/** Ukrainian texts stay in the code; the language switch offers English and Russian. */
+export type Lang = "en" | "ru" | "uk";
+const locale = (lang: Lang) => ({ en: "en-US", ru: "ru-RU", uk: "uk-UA" })[lang];
 const cache = new Map<string, Intl.NumberFormat>();
 function nf(lang: Lang, min: number, max: number) {
   const key = `${lang}${min}${max}`;
@@ -26,12 +27,12 @@ export function price(lang: Lang, n: number): string {
     return nf(lang, d, d).format(n);
   }
   const [digits, exp] = n.toExponential(3).split("e-");
-  return `0${lang === "uk" ? "," : "."}0${[...String(Number(exp) - 1)].map((c) => SUB[Number(c)]).join("")}${digits.replace(".", "")}`;
+  return `0${lang === "en" ? "." : ","}0${[...String(Number(exp) - 1)].map((c) => SUB[Number(c)]).join("")}${digits.replace(".", "")}`;
 }
 
 export function compact(lang: Lang, n: number): string {
   const a = Math.abs(n);
-  const [d, unit] = a >= 1e9 ? [1e9, lang === "uk" ? " млрд" : "B"] : a >= 1e6 ? [1e6, lang === "uk" ? " млн" : "M"] : a >= 1e3 ? [1e3, lang === "uk" ? " тис" : "K"] : [1, ""];
+  const [d, unit] = a >= 1e9 ? [1e9, lang === "en" ? "B" : " млрд"] : a >= 1e6 ? [1e6, lang === "en" ? "M" : " млн"] : a >= 1e3 ? [1e3, { en: "K", ru: " тыс", uk: " тис" }[lang]] : [1, ""];
   const v = n / d;
   return `$${nf(lang, 0, Math.abs(v) >= 100 || d === 1 ? 0 : 1).format(v)}${unit}`;
 }
@@ -47,9 +48,11 @@ export function parseAmount(text: string): number | null {
 const df = (lang: Lang, o: Intl.DateTimeFormatOptions) => new Intl.DateTimeFormat(locale(lang), { hourCycle: "h23", ...o });
 export const dateTime = (lang: Lang, t: number) => df(lang, { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }).format(t);
 export const day = (lang: Lang, t: number) => df(lang, { day: "numeric", month: "long" }).format(t);
+/** Short date of a UTC day, the same in every time zone. */
+export const utcDay = (lang: Lang, t: number) => df(lang, { day: "numeric", month: "short", timeZone: "UTC" }).format(t).replace(".", "");
 export const time = (lang: Lang, t: number, seconds = false) => df(lang, { hour: "2-digit", minute: "2-digit", second: seconds ? "2-digit" : undefined }).format(t);
 export const short = (address: string) => `${address.slice(0, 4)}…${address.slice(-4)}`;
 /** Labels for the two ends of a time axis: hours when both fall on one day, dates otherwise. */
 export const ends = (lang: Lang, a: number, b: number): [string, string] => (day(lang, a) === day(lang, b) ? [time(lang, a), time(lang, b)] : [day(lang, a), day(lang, b)]);
-/** Ukrainian noun form for a whole number: 1 угода, 2 угоди, 5 угод. */
+/** Ukrainian or Russian noun form for a whole number: 1 угода, 2 угоди, 5 угод. */
 export const plural = (n: number, one: string, few: string, many: string) => ({ one, few }[new Intl.PluralRules("uk").select(n) as "one" | "few"] ?? many);

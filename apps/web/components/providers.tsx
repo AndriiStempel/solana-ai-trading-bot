@@ -40,7 +40,7 @@ const Ctx = createContext<Store | null>(null);
 export const useStore = () => useContext(Ctx)!;
 
 const PREFS = "tradbot-prefs-v3";
-const readPrefs = (): { lang?: Lang; source?: Source; wallet?: string } => {
+const readPrefs = (): { language?: Lang; source?: Source; wallet?: string } => {
   try {
     return JSON.parse(localStorage.getItem(PREFS) ?? "{}") ?? {};
   } catch {
@@ -59,7 +59,7 @@ const writePrefs = (change: object) => {
 export function Providers({ children, hosted = false, framed = false, ask = null }: { children: ReactNode; hosted?: boolean; framed?: boolean; ask?: AskClaude | null }) {
   const onlyReplay = framed;
   const snapshotUrl = framed ? "snapshot.json" : "/snapshot.json";
-  const [lang, setLangState] = useState<Lang>("uk");
+  const [lang, setLangState] = useState<Lang>("en");
   const [source, setSourceState] = useState<Source | null>(null);
   const [backend, setBackend] = useState<Backend | null>(null);
   const [view, setView] = useState<View | null>(null);
@@ -70,7 +70,7 @@ export function Providers({ children, hosted = false, framed = false, ask = null
   const [panel, setPanel] = useState<Panel>(null);
   const [linked, setLinked] = useState<Linked | null>(null);
   const [toasts, setToasts] = useState<{ id: number; tone: Tone; text: string }[]>([]);
-  const t = useCallback<T>((uk, en) => (lang === "uk" ? uk : en), [lang]);
+  const t = useCallback<T>((uk, en, ru) => ({ uk, en, ru })[lang], [lang]);
 
   const say = useCallback((tone: Tone, text: string) => {
     const id = Math.random();
@@ -83,7 +83,7 @@ export function Providers({ children, hosted = false, framed = false, ask = null
 
   useEffect(() => {
     const p = readPrefs();
-    if (p.lang === "en") setLangState("en");
+    if (p.language === "ru" || p.language === "uk") setLangState(p.language);
     setSourceState(onlyReplay || p.source === "replay" ? "replay" : "live");
   }, [onlyReplay]);
   useEffect(() => void (document.documentElement.lang = lang), [lang]);
@@ -104,13 +104,13 @@ export function Providers({ children, hosted = false, framed = false, ask = null
     if (source === "live" && hosted) {
       const b = new BrowserBackend();
       start(b);
-      if (b.resumes) say("plain", tr.current("Бот продовжує торгувати на поточних цінах. Гроші віртуальні.", "The bot goes on trading at current prices. The money is virtual."));
+      if (b.resumes) say("plain", tr.current("Бот продовжує торгувати на поточних цінах. Гроші віртуальні.", "The bot goes on trading at current prices. The money is virtual.", "Бот продолжает торговать по текущим ценам. Деньги виртуальные."));
     } else if (source === "live") start(new LiveBackend());
     else recording(snapshotUrl).then((rec) => {
       if (!live) return;
       const b = new ReplayBackend(rec);
       start(b);
-      if (b.greets) say("plain", tr.current("Бот запустився і торгує на записі ринку. Гроші віртуальні.", "The bot has started and trades on a market recording. The money is virtual."));
+      if (b.greets) say("plain", tr.current("Бот запустився і торгує на записі ринку. Гроші віртуальні.", "The bot has started and trades on a market recording. The money is virtual.", "Бот запустился и торгует на записи рынка. Деньги виртуальные."));
     }).catch(() => live && setFailed(true));
     return () => {
       live = false;
@@ -128,7 +128,7 @@ export function Providers({ children, hosted = false, framed = false, ask = null
     seen.current = { mode: view.mode, closed: closed[0]?.id, opened };
     if (!was || was.mode !== view.mode) return;
     if (closed[0] && closed[0].id !== was.closed && closed[0].reason !== "manual" && closed[0].reason !== "withdraw") say(closed[0].pnl >= 0 ? "gain" : "loss", `${closed[0].sym}: ${exitText(t, closed[0].reason).toLowerCase()}, ${signedUsd(lang, closed[0].pnl)}`);
-    else if (opened > was.opened) say("plain", t(`Бот купив ${positions[0].sym}`, `The bot bought ${positions[0].sym}`));
+    else if (opened > was.opened) say("plain", t(`Бот купив ${positions[0].sym}`, `The bot bought ${positions[0].sym}`, `Бот купил ${positions[0].sym}`));
   }, [view, say, t, lang]);
 
   const loadBalance = useCallback((address: string) => {
@@ -166,15 +166,15 @@ export function Providers({ children, hosted = false, framed = false, ask = null
 
   const store = useMemo<Store>(() => ({
     t, lang, source: source ?? "live", onlyReplay, framed, snapshotUrl, backend, view, failed, pick, setPick, radar, setRadar, tab, setTab, panel, setPanel, linked, say, ask,
-    setLang: (l) => (setLangState(l), writePrefs({ lang: l })),
+    setLang: (l) => (setLangState(l), writePrefs({ language: l })),
     setSource: (s) => (setSourceState(s), writePrefs({ source: s })),
     act: async (a) => {
       try {
         await backend!.act(a);
         return true;
       } catch (e) {
-        if (e instanceof MoneyError && e.code === "price") say("loss", t("Для цієї монети зараз немає ціни, тож продати її чесно не можна. Спробуйте за хвилину.", "There is no price for this coin right now, so it cannot be sold honestly. Try again in a minute."));
-        else say("loss", t("Дію не виконано. Перевірте суму та спробуйте ще раз.", "That did not go through. Check the amount and try again."));
+        if (e instanceof MoneyError && e.code === "price") say("loss", t("Для цієї монети зараз немає ціни, тож продати її чесно не можна. Спробуйте за хвилину.", "There is no price for this coin right now, so it cannot be sold honestly. Try again in a minute.", "Для этой монеты сейчас нет цены, поэтому честно продать её нельзя. Попробуйте через минуту."));
+        else say("loss", t("Дію не виконано. Перевірте суму та спробуйте ще раз.", "That did not go through. Check the amount and try again.", "Действие не выполнено. Проверьте сумму и попробуйте ещё раз."));
         return false;
       }
     },

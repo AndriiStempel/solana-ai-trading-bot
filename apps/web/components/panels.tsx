@@ -63,7 +63,7 @@ export function Divider({ panels, panel, label, className }: { panels: Panels; p
   return (
     <div
       role="separator" tabIndex={0} aria-orientation={across ? "vertical" : "horizontal"} aria-label={label} aria-valuenow={size} aria-valuemin={0}
-      title={t("Потягніть, щоб змінити розмір. Подвійне натискання повертає типовий.", "Drag to resize. Double-click for the usual size.")}
+      title={t("Потягніть, щоб змінити розмір. Подвійне натискання повертає типовий.", "Drag to resize. Double-click for the usual size.", "Потяните, чтобы изменить размер. Двойное нажатие возвращает обычный.")}
       onPointerDown={(e) => { if (e.button) return; e.preventDefault(); e.currentTarget.focus({ preventScroll: true }); e.currentTarget.setPointerCapture(e.pointerId); drag.current = { from: point(e), size, now: size }; setActive(true); }}
       onPointerMove={(e) => { const d = drag.current; if (!d) return; d.now = panels.pull(panel, d.size + (point(e) - d.from) * sign); panels.paint(panel, d.now); }}
       onPointerUp={end} onPointerCancel={end}

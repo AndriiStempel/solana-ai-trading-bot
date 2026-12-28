@@ -132,7 +132,7 @@ export class ReplayBackend implements Backend {
 
   candidates = () => this.rec.candidates(this.state, this.now);
   /** Stops the clock, lets Claude judge the current shortlist and puts its answer through the risk checks. */
-  async ask(lang: "uk" | "en", send: (prompt: string) => Promise<unknown>): Promise<number> {
+  async ask(lang: "en" | "ru" | "uk", send: (prompt: string) => Promise<unknown>): Promise<number> {
     const list = this.candidates();
     if (!list.length) return 0;
     this.asking = true;

@@ -9,7 +9,7 @@ type Reply = { status?: string; output?: { type: string; content?: { type: strin
 
 /** Asks Grok the same question as Claude and reads the answer the same way. Throws on any problem; the caller treats that as "hold". */
 export async function grokProposals(list: Candidate[], account: Parameters<typeof buildPrompt>[1] & { maxTradeUsd: number }): Promise<Proposal[]> {
-  const { system, user } = buildPrompt(list, account, "uk");
+  const { system, user } = buildPrompt(list, account, "en");
   const res = await fetch("https://api.x.ai/v1/responses", {
     method: "POST",
     headers: { authorization: `Bearer ${process.env.XAI_API_KEY}`, "content-type": "application/json" },

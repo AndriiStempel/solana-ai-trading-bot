@@ -9,13 +9,13 @@ import { Providers } from "@/components/providers";
 
 export const metadata: Metadata = {
   title: { default: "AI Trading Bot", template: "%s · AI Trading Bot" },
-  description: "Термінал, де AI аналізує 200 пар Solana і торгує віртуальними коштами за реальними цінами.",
+  description: "A terminal that scans 200 Solana pairs and trades virtual money at real prices.",
 };
 export const viewport: Viewport = { width: "device-width", initialScale: 1, viewportFit: "cover", themeColor: "#130e1a" };
 
 export default function RootLayout({ children }: { children: ReactNode }) {
   return (
-    <html lang="uk">
+    <html lang="en">
       <body>
         <Providers hosted={!!(process.env.VERCEL || process.env.HOSTED)}>{children}</Providers>
       </body>

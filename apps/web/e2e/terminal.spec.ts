@@ -7,7 +7,7 @@ const amount = (text: string) => Number(text.replace(/[^\d,]/g, "").replace(",",
 
 /** Runs against the recorded market, so nothing here depends on the network. */
 test.beforeEach(async ({ page }) => {
-  await page.addInitScript(() => localStorage.getItem("tradbot-prefs-v3") ?? localStorage.setItem("tradbot-prefs-v3", '{"source":"replay"}'));
+  await page.addInitScript(() => localStorage.getItem("tradbot-prefs-v3") ?? localStorage.setItem("tradbot-prefs-v3", '{"source":"replay","language":"uk"}'));
 });
 async function emptyAccount(page: Page) {
   await page.goto("/settings");
@@ -337,4 +337,38 @@ test("головна: гаманець можна підключити одра�
   await page.getByRole("button", { name: "Підключити гаманець" }).click();
   await expect(dialog(page).getByText("Витратити ваші кошти сайт не може")).toBeVisible();
   await expect(dialog(page).getByRole("link", { name: phone(page) ? /Відкрити/ : /Встановити Phantom/ }).filter({ visible: true }).first()).toBeVisible();
+});
+
+test("новий відвідувач бачить англійську і може вибрати російську", async ({ page }) => {
+  test.slow();
+  await page.addInitScript(() => sessionStorage.getItem("once") ?? (sessionStorage.setItem("once", "1"), localStorage.setItem("tradbot-prefs-v3", '{"source":"replay"}')));
+  const words = () => page.evaluate(() => {
+    const names = [...document.querySelectorAll("[aria-label],[placeholder],[title]")].flatMap((e) => ["aria-label", "placeholder", "title"].map((k) => e.getAttribute(k) ?? ""));
+    return `${document.body.innerText}\n${names.join("\n")}`;
+  });
+  for (const url of PAGES) {
+    await page.goto(url);
+    await page.waitForTimeout(500);
+    expect((await words()).replaceAll("Русский", "").match(/.*[а-яіїєґ].*/i)?.[0], url).toBeUndefined();
+  }
+  await expect(page.getByRole("button", { name: "Українська" })).toHaveCount(0);
+  await page.getByRole("button", { name: "Русский" }).click();
+  await expect(page.locator("html")).toHaveAttribute("lang", "ru");
+  for (const url of PAGES) {
+    await page.goto(url);
+    await page.waitForTimeout(500);
+    const text = await words();
+    expect(text.match(/.*[іїєґ].*/i)?.[0], url).toBeUndefined();
+    expect(text, url).toMatch(/[а-я]/);
+  }
+});
+
+test("таймлайн показує кожен день від виходу Opus 5.6, і мінусові теж", async ({ page }) => {
+  const { days } = await (await page.request.get("/experiment.json")).json();
+  await page.goto("/results");
+  const items = page.getByRole("list", { name: "Дні перевірки" }).getByRole("listitem");
+  await expect(items).toHaveCount(days.length);
+  for (const [i, d] of days.entries()) await expect(items.nth(i)).toContainText(d.pnl > 0 ? "+" : "−");
+  await expect(items.first()).toContainText("21");
+  await expect(page.getByText(/а не Opus 5\.6/)).toBeVisible();
 });

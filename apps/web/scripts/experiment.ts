@@ -6,12 +6,13 @@
 // The limit of 18 positions came after all three, so none of them is a fair test of it.
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { BOLD_LIMITS, DEFAULT_LIMITS, REBOUND_LIMITS, SIX_LIMITS, type Limits, type Strategy } from "../lib/terminal/engine";
-import { luck, quality, type Experiment, type Quality, type Outcome, type Span } from "../lib/terminal/experiment";
+import { luck, quality, type Experiment, type Quality, type Day, type Outcome, type Span } from "../lib/terminal/experiment";
 import { atrPct, ema, macd, rsi } from "../lib/terminal/indicators";
 import { review } from "../lib/terminal/review";
 import { OLD_RULES, RULES, type Rules } from "../lib/terminal/rules";
-import { build, type Snapshot } from "../lib/terminal/snapshot";
+import { build, unpack, type Snapshot } from "../lib/terminal/snapshot";
 import type { Candle } from "../lib/terminal/types";
+import { BAR } from "../lib/terminal/signals";
 import { backtest, Recording, SOL_MINT } from "../lib/terminal/world";
 
 const read = <T>(file: string) => JSON.parse(readFileSync(file, "utf8")) as T;
@@ -46,6 +47,34 @@ function unseen() {
   return new Recording(build(past[SOL_MINT].at(-1)!.t + 900_000, tradable, past, snap.depth, {}, 20_000));
 }
 
+/** From midnight UTC on the day Claude Opus 5.6 came out (anthropic.com, "Published Dec 21, 2026") to the end of the recording.
+ *  The start date was asked for before the days were computed. The model takes no part in the trades. */
+const SINCE = Date.UTC(2026, 11, 21);
+function since() {
+  const bars: Record<string, Candle[]> = {};
+  for (const p of tradable) {
+    const own = snap.bars[p.mint] ? unpack(snap.bars[p.mint]) : [];
+    const f = `data/past/${p.mint}.1.json`;
+    const seen = new Set(own.map((c) => c.t));
+    bars[p.mint] = [...(existsSync(f) ? read<Candle[]>(f).filter((c) => !seen.has(c.t)) : []), ...own].sort((a, b) => a.t - b.t);
+  }
+  const end = bars[SOL_MINT].at(-1)!.t + BAR;
+  /* The rebound signal compares a fall with the four days before it, so the bot gets that history, as it does live. */
+  const rec = new Recording(build(end + BAR, tradable, bars, snap.depth, {}, 2_000));
+  return Object.assign(rec, { start: SINCE });
+}
+/** What the account gained or lost on each UTC day, open positions included. */
+function daily(): Day[] {
+  const { from, to, curve, closed } = backtest(since(), REBOUND_LIMITS);
+  if (from !== SINCE) throw new Error(`days start at ${new Date(from).toISOString()}`);
+  const DAY = 86_400_000;
+  const at = (t: number) => curve.findLast((c) => c.t <= t) ?? { bot: 10_000, hold: 10_000 };
+  return Array.from({ length: Math.ceil((to - from) / DAY) }, (_, i) => {
+    const [a, b] = [from + i * DAY, Math.min(to, from + (i + 1) * DAY)];
+    return { t: a, to: b, pnl: at(b).bot - at(a).bot, hold: at(b).hold - at(a).hold, value: at(b).bot, trades: closed.filter((c) => c.closedAt > a && c.closedAt <= b).length };
+  });
+}
+
 /** Full figures of every run, for the independent check in checks/verify.py. */
 const runs: { hourly: number[]; pnl: number[]; quality: Quality }[] = [];
 const run = (rec: Recording, rules: Rules, limits: Limits): Outcome => {
@@ -71,6 +100,7 @@ const all = (rules: Rules, limits = SIX_LIMITS) => each((rec) => run(rec, rules,
 const sideways = { ...SIX_LIMITS, sideways: true };
 const later = unseen();
 const out: Experiment = {
+  days: daily(),
   made: Date.now(), pairs: spans.november.tracks.size, before: all(OLD_RULES), after: all(RULES, DEFAULT_LIMITS), bold: all(RULES, BOLD_LIMITS), rebound: all(RULES, REBOUND_LIMITS), unseen: run(later, RULES, REBOUND_LIMITS), kept: run(later, { ...RULES, swap: undefined }, REBOUND_LIMITS).ret, unguarded: all(UNGUARDED, DEFAULT_LIMITS), six: all(UNGUARDED), sideways: all(UNGUARDED, sideways),
   single: Object.fromEntries(names.map((n) => [n, each((rec) => run(rec, { ...OLD_RULES, [n]: true }, sideways).ret)])) as Experiment["single"],
 };
@@ -89,5 +119,6 @@ for (const k of ["november", "december", "week"] as const) for (const w of ["bef
   console.log(k, w, pct(r.ret), "SOL", pct(r.hold), "drawdown", pct(r.drawdown), `${r.wins}/${r.trades}`, "costs", r.costs.toFixed(0), JSON.stringify(r.strategies), "luck", r.luck.join(), new Date(r.from).toISOString(), new Date(r.to).toISOString());
 }
 { const r = out.unseen; console.log("unseen rebound", "without swaps", pct(out.kept), "months", r.months.join("/"), "avg", pct(r.avgWin), pct(r.avgLoss), pct(r.ret), "SOL", pct(r.hold), "drawdown", pct(r.drawdown), `${r.wins}/${r.trades}`, "costs", r.costs.toFixed(0), "luck", r.luck.join(), new Date(r.from).toISOString(), new Date(r.to).toISOString()); }
+for (const d of out.days) console.log("day", new Date(d.t).toISOString().slice(0, 10), d.pnl.toFixed(2), "SOL", d.hold.toFixed(2), d.value.toFixed(2), d.trades);
 for (const n of names) console.log("only", n, pct(out.single[n].november), pct(out.single[n].december), pct(out.single[n].week));
 console.log(out.pairs, "pairs");

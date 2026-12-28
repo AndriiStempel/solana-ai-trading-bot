@@ -81,7 +81,7 @@ export function Modal({ open, onClose, title, children }: { open: boolean; onClo
         <div className="p-5 pb-[max(20px,env(safe-area-inset-bottom))] sm:p-6">
           <header className="mb-4 flex items-center justify-between gap-4">
             <h2 tabIndex={-1} className="m-0 text-lg outline-none">{title}</h2>
-            <button type="button" onClick={() => ref.current?.close()} aria-label={t("Закрити вікно", "Close window")} className="-mr-2 grid size-11 place-items-center rounded-md text-soft hover:bg-raised hover:text-ink"><X size={20} /></button>
+            <button type="button" onClick={() => ref.current?.close()} aria-label={t("Закрити вікно", "Close window", "Закрыть окно")} className="-mr-2 grid size-11 place-items-center rounded-md text-soft hover:bg-raised hover:text-ink"><X size={20} /></button>
           </header>
           {children}
         </div>

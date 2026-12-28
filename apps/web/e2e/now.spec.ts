@@ -45,7 +45,7 @@ const saved = (page: Page) => page.evaluate(() => JSON.parse(localStorage.getIte
 
 test("наживо: рахунок починається зараз, бот сам купує, а закрита вкладка не ховає стоп", async ({ page, context }) => {
   test.setTimeout(90_000);
-  await page.addInitScript(() => localStorage.setItem("tradbot-prefs-v3", '{"source":"live"}'));
+  await page.addInitScript(() => localStorage.setItem("tradbot-prefs-v3", '{"source":"live","language":"uk"}'));
   await page.clock.install({ time: T + MIN });
   await play(context, { now: T, bars: history(T), price: (m) => rec.quotePrice(m, T) });
   await page.goto("/overview");
@@ -93,7 +93,7 @@ test("наживо: рахунок починається зараз, бот с�
 });
 
 test("наживо: без цін бот не торгує і каже про це", async ({ page, context }) => {
-  await page.addInitScript(() => localStorage.setItem("tradbot-prefs-v3", '{"source":"live"}'));
+  await page.addInitScript(() => localStorage.setItem("tradbot-prefs-v3", '{"source":"live","language":"uk"}'));
   await page.clock.install({ time: T + MIN });
   const world: World = { now: T, bars: history(T), price: (m) => (m === SOL_MINT ? rec.quotePrice(m, T) : null) };
   await play(context, world);
@@ -109,7 +109,7 @@ test("наживо: без цін бот не торгує і каже про ц
 });
 
 test("наживо: друга вкладка забирає бота собі", async ({ page, context }) => {
-  await context.addInitScript(() => localStorage.setItem("tradbot-prefs-v3", '{"source":"live"}'));
+  await context.addInitScript(() => localStorage.setItem("tradbot-prefs-v3", '{"source":"live","language":"uk"}'));
   await play(context, { now: T, bars: () => [], price: (m) => rec.quotePrice(m, T) });
   await page.goto("/overview");
   await begin(page, "250");
@@ -121,7 +121,7 @@ test("наживо: друга вкладка забирає бота собі",
 });
 
 test("наживо: вікно не чекає на ціни, а бот стартує, щойно вони прийдуть", async ({ page, context }) => {
-  await context.addInitScript(() => localStorage.setItem("tradbot-prefs-v3", '{"source":"live"}'));
+  await context.addInitScript(() => localStorage.setItem("tradbot-prefs-v3", '{"source":"live","language":"uk"}'));
   await play(context, { now: T, bars: () => [], price: (m) => rec.quotePrice(m, T) });
   let open = () => {};
   const gate = new Promise<void>((r) => (open = r));
@@ -136,7 +136,7 @@ test("наживо: вікно не чекає на ціни, а бот стар
 });
 
 test("нові монети: окремий рахунок купує лише після шести перевірок і дає продати вручну", async ({ page, context }) => {
-  await context.addInitScript(() => localStorage.setItem("tradbot-prefs-v3", '{"source":"live"}'));
+  await context.addInitScript(() => localStorage.setItem("tradbot-prefs-v3", '{"source":"live","language":"uk"}'));
   await play(context, { now: T, bars: () => [], price: (m) => rec.quotePrice(m, T) ?? 0.002 });
   const coin = (id: string, symbol: string) => ({ id, name: symbol, symbol, decimals: 6, usdPrice: 0.002, liquidity: 60_000, firstPool: { createdAt: new Date(Date.now() - 3_600_000).toISOString() }, audit: { devMints: 1 }, stats5m: { numBuys: 40, numSells: 10, priceChange: 4, buyVolume: 9, sellVolume: 3 } });
   const coins = [coin("GoodCoin1111111111111111111111111111111pump", "GOOD"), coin("BadCoin11111111111111111111111111111111pump", "BAD")];
@@ -173,7 +173,7 @@ for (let t = rec.start; t < rec.end && !R; t += 4 * BAR) {
 }
 test("наживо: типовий стиль сам купує після різкого падіння", async ({ page, context }) => {
   test.skip(!R, "no such fall in the recording");
-  await page.addInitScript(() => localStorage.setItem("tradbot-prefs-v3", '{"source":"live"}'));
+  await page.addInitScript(() => localStorage.setItem("tradbot-prefs-v3", '{"source":"live","language":"uk"}'));
   await page.clock.install({ time: R + MIN });
   await play(context, { now: R, bars: history(R), price: (m) => rec.quotePrice(m, R) });
   /* Each trade costs 0.1% here; without a quote the pool would look too costly to buy. */

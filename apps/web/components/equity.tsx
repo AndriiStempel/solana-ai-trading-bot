@@ -68,7 +68,7 @@ export function TimeChart({ times, lines, height = 220, title }: { times: number
             {lines.map((l) => <div key={l.name} className="flex justify-between gap-4"><span className="text-soft">{l.name}</span><b>{usd(lang, l.values[hover])}</b></div>)}
           </div>
         )}
-        {n < 2 && <p className="m-0 grid h-full place-items-center text-mute">{t("Крива з'явиться після перших циклів бота.", "The curve appears after the bot's first cycles.")}</p>}
+        {n < 2 && <p className="m-0 grid h-full place-items-center text-mute">{t("Крива з'явиться після перших циклів бота.", "The curve appears after the bot's first cycles.", "Кривая появится после первых циклов бота.")}</p>}
       </div>
     </div>
   );

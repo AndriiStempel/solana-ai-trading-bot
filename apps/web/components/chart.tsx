@@ -158,11 +158,11 @@ export function Chart({ id, bars, tf, tools, position, closed, idea }: { id: str
     p.priceLines = [];
     p.bands.set([...(tools.ai ? drawn.zones.map(({ from, to }) => ({ from, to, color: "rgba(255,180,140,.10)" })) : []), ...(tools.smc ? drawn.shape.areas.map((a) => ({ from: a.from, to: a.to, time: (a.t / 1000) as UTCTimestamp, color: a.up ? "rgba(61,220,151,.16)" : "rgba(255,100,128,.16)" })) : [])]);
     const add = (price: number, color: string, title: string, style: LineStyle, width: 1 | 2 = 1) => p.priceLines.push(p.candles.createPriceLine({ price, color, title, lineStyle: style, lineWidth: width, axisLabelVisible: width === 2 }));
-    if (tools.ai) drawn.levels.forEach((l) => add(l.price, "#ffb48c99", t(`рівень ×${l.touches}`, `level ×${l.touches}`), LineStyle.Dotted));
+    if (tools.ai) drawn.levels.forEach((l) => add(l.price, "#ffb48c99", t(`рівень ×${l.touches}`, `level ×${l.touches}`, `уровень ×${l.touches}`), LineStyle.Dotted));
     if (entry && stop && take && (position || tools.ai)) {
-      const plan = position ? "" : t("ідея: ", "idea: ");
+      const plan = position ? "" : t("ідея: ", "idea: ", "идея: ");
       const style = position ? LineStyle.Solid : LineStyle.Dashed;
-      add(entry, C.peach, plan + t("вхід", "entry"), style, 2);
+      add(entry, C.peach, plan + t("вхід", "entry", "вход"), style, 2);
       add(stop, C.down, plan + "stop-loss", style, 2);
       add(take, C.up, plan + "take-profit", style, 2);
     }
@@ -174,10 +174,10 @@ export function Chart({ id, bars, tf, tools, position, closed, idea }: { id: str
     if (!p) return;
     const slot = (x: number) => (Math.floor(x / TF_MS[tf]) * (TF_MS[tf] / 1000)) as UTCTimestamp;
     const all = [...closed.flatMap((c) => [{ t: c.openedAt, buy: true }, { t: c.closedAt, buy: false, gain: c.pnl >= 0 }]), ...(position ? [{ t: position.openedAt, buy: true }] : [])].filter((m) => m.t >= first).sort((a, b) => a.t - b.t);
-    const trades: SeriesMarker<Time>[] = all.map((m) => ({ time: slot(m.t), position: m.buy ? "belowBar" : "aboveBar", shape: m.buy ? "arrowUp" : "arrowDown", color: m.buy ? C.peach : "gain" in m && m.gain ? C.up : C.down, text: m.buy ? t("купівля", "buy") : t("продаж", "sell") }));
+    const trades: SeriesMarker<Time>[] = all.map((m) => ({ time: slot(m.t), position: m.buy ? "belowBar" : "aboveBar", shape: m.buy ? "arrowUp" : "arrowDown", color: m.buy ? C.peach : "gain" in m && m.gain ? C.up : C.down, text: m.buy ? t("купівля", "buy", "покупка") : t("продаж", "sell", "продажа") }));
     const shape: SeriesMarker<Time>[] = tools.smc ? drawn.shape.breaks.map((b) => ({ time: (b.t / 1000) as UTCTimestamp, position: b.up ? "aboveBar" : "belowBar", shape: "circle", size: 0.5, color: b.up ? C.up : C.down, text: b.turn ? "CHoCH" : "BOS" })) : [];
     p.marks.setMarkers([...trades, ...shape].sort((a, b) => Number(a.time) - Number(b.time)));
   }, [drawn, closed, position, tf, tools, first, t]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  return <div ref={host} className="absolute inset-0" data-testid="chart" role="img" aria-label={t("Свічковий графік з об'ємом та індикаторами", "Candlestick chart with volume and indicators")} />;
+  return <div ref={host} className="absolute inset-0" data-testid="chart" role="img" aria-label={t("Свічковий графік з об'ємом та індикаторами", "Candlestick chart with volume and indicators", "Свечной график с объёмом и индикаторами")} />;
 }

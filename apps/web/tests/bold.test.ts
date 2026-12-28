@@ -1,3 +1,4 @@
+import { ownDays } from "../lib/terminal/experiment";
 import { describe, expect, test } from "vitest";
 import { checkTail } from "@/lib/client/market";
 import { apply } from "@/lib/terminal/actions";
@@ -113,4 +114,15 @@ test("old points of the account become hourly, the first one stays", () => {
 });
 test("starting over keeps the limits", () => {
   expect(apply({ ...funded(), limits: e.BOLD_LIMITS }, { type: "reset" }, market({})).limits).toEqual(e.BOLD_LIMITS);
+});
+
+describe("days of an own account", () => {
+  const at = (d: number, h: number) => Date.UTC(2026, 11, d, h);
+  test("each day compares with the close before it, and a deposit is no gain", () => {
+    const days = ownDays([{ t: at(28, 10), value: 1_000, net: 1_000 }, { t: at(28, 20), value: 1_010, net: 1_000 }, { t: at(29, 5), value: 2_010, net: 2_000 }, { t: at(29, 9), value: 1_909.5, net: 2_000 }]);
+    expect(days.map((d) => new Date(d.t).getUTCDate())).toEqual([28, 29]);
+    expect(days[0].share).toBeCloseTo(0.01);
+    expect(days[1].share).toBeCloseTo(-0.05);
+  });
+  test("an account that never started has no days", () => expect(ownDays([])).toEqual([]));
 });

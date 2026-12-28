@@ -103,7 +103,7 @@ export function parseAnswer(value: unknown, list: Candidate[], maxTradeUsd: numb
 const sig = (n: number) => Number(n.toPrecision(5));
 
 /** Pairs go to the model as P1..P8 with numbers only. Token names are written by strangers and never reach the prompt. */
-export function buildPrompt(list: Candidate[], account: { equity: number; cash: number; marketRegime: string; sideways: boolean }, language: "uk" | "en"): { system: string; user: string } {
+export function buildPrompt(list: Candidate[], account: { equity: number; cash: number; marketRegime: string; sideways: boolean }, language: "en" | "ru" | "uk"): { system: string; user: string } {
   return {
     system: `You review spot trade candidates on Solana for a paper-trading account. Long only, no leverage, bought with USDC. Code has already screened 200 pairs and computed the figures; it also sets the trade size from the allowed loss and enforces stops and limits after you answer.
 
@@ -114,7 +114,7 @@ Figures: trend, momentum, breakout and vwap_gap are in units of the 15-minute AT
 In an up regime look for continuation. ${account.sideways ? "In a range look for a drop to the lower edge with the average as the target." : "Do not buy in a range: that strategy is switched off."} Do not buy in a down regime.
 
 For a buy set stop_loss below price by 1 to 12 percent, take_profit at least 1.2 times that distance above, at a distance of at least 4 times the round trip cost (twice cost_pct), and confidence from 0 to 1. For hold and sell use 0 for the numbers you do not need.
-why: one or two short sentences in ${language === "uk" ? "Ukrainian" : "English"} naming the figures that decided it. why_not: one short sentence, same language, with the strongest reason the trade could fail; required for a buy. invalidation: one short sentence on what would cancel the idea.`,
+why: one or two short sentences in ${{ uk: "Ukrainian", ru: "Russian", en: "English" }[language]} naming the figures that decided it. why_not: one short sentence, same language, with the strongest reason the trade could fail; required for a buy. invalidation: one short sentence on what would cancel the idea.`,
     user: JSON.stringify({
       account: { equity_usd: Math.round(account.equity), cash_usd: Math.round(account.cash), market_regime: account.marketRegime },
       candidates: list.map((c, i) => ({
