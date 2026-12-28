@@ -2,7 +2,20 @@ import type { Closed, Strategy } from "./engine";
 import type { review } from "./review";
 import type { Rules } from "./rules";
 
-export type Outcome = { from: number; to: number; ret: number; hold: number; drawdown: number; trades: number; wins: number; costs: number; review: ReturnType<typeof review>; strategies: Record<Strategy, { trades: number; pnl: number }>; /** 95% range of the total when the same trades are drawn at random with repeats. */ luck: [number, number]; curve: { t: number; bot: number; hold: number }[] };
+/** Hourly Sharpe ratio scaled to a year, dollars won per dollar lost, and the average win against the average loss. */
+export type Quality = { sharpe: number; factor: number; payoff: number };
+export function quality(values: number[], pnl: number[]): Quality {
+  const steps = values.slice(1).map((v, i) => v / values[i] - 1);
+  const mean = steps.reduce((a, x) => a + x, 0) / Math.max(1, steps.length);
+  const spread = Math.sqrt(steps.reduce((a, x) => a + (x - mean) ** 2, 0) / Math.max(1, steps.length - 1));
+  const wins = pnl.filter((x) => x > 0);
+  const losses = pnl.filter((x) => x < 0);
+  const won = wins.reduce((a, x) => a + x, 0);
+  const lost = -losses.reduce((a, x) => a + x, 0);
+  return { sharpe: spread ? (mean / spread) * Math.sqrt(365 * 24) : 0, factor: lost ? won / lost : 0, payoff: wins.length && lost ? won / wins.length / (lost / losses.length) : 0 };
+}
+
+export type Outcome = { from: number; to: number; ret: number; hold: number; drawdown: number; trades: number; wins: number; costs: number; quality: Quality; review: ReturnType<typeof review>; strategies: Record<Strategy, { trades: number; pnl: number }>; /** 95% range of the total when the same trades are drawn at random with repeats. */ luck: [number, number]; curve: { t: number; bot: number; hold: number }[] };
 /** November was run last, after sideways trades were switched off because of the two December spans. */
 export type Span = "november" | "december" | "week";
 type Spans<T> = Record<Span, T>;

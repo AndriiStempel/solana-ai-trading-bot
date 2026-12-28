@@ -152,6 +152,7 @@ test("перевірка на історії показує бота поруч 
   await spans.last().click();
   await expect(spans.last()).toHaveAttribute("aria-pressed", "true");
   await expect(page.getByText(/Токени, що тим часом згасли/)).toBeVisible();
+  await expect(page.getByRole("row", { name: /Виграно на \$1 програного \$\d/ })).toBeVisible();
 });
 
 test("менше руху: сторінка показує той самий стан без анімації", async ({ page }) => {

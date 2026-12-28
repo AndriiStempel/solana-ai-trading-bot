@@ -7,6 +7,7 @@ import { analyse, WARMUP } from "@/lib/terminal/signals";
 import { build, pack, unpack } from "@/lib/terminal/snapshot";
 import { backtest, Recording, SOL_MINT } from "@/lib/terminal/world";
 import { DEFAULT_LIMITS, SIX_LIMITS } from "@/lib/terminal/engine";
+import { quality } from "@/lib/terminal/experiment";
 import { compact, parseAmount, price } from "@/lib/format";
 import { features, pair, walk } from "./helpers";
 
@@ -152,4 +153,11 @@ describe("numbers on screen", () => {
     expect(["1,5", "1 000", "1,234.5", " 7 ", "0", "-1", "1e5", "abc", ""].map(parseAmount)).toEqual([1.5, 1000, 1234.5, 7, null, null, null, null, null]);
   });
   test("large numbers are shortened", () => expect(compact("en", 1_250_000)).toBe("$1.3M"));
+});
+
+test("result figures: dollars won per dollar lost, average win against average loss", () => {
+  const q = quality([100, 101, 100, 102], [30, 10, -10, -10, 0]);
+  expect([q.factor, q.payoff]).toEqual([2, 2]);
+  expect(q.sharpe).toBeGreaterThan(0);
+  expect(quality([100, 100], [])).toEqual({ sharpe: 0, factor: 0, payoff: 0 });
 });

@@ -4,7 +4,8 @@
 // The limit of 18 positions came after all three, so none of them is a fair test of it.
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { DEFAULT_LIMITS, SIX_LIMITS, type Limits } from "../lib/terminal/engine";
-import { luck, type Experiment, type Outcome, type Span } from "../lib/terminal/experiment";
+import { luck, quality, type Experiment, type Quality, type Outcome, type Span } from "../lib/terminal/experiment";
+import { atrPct, ema, macd, rsi } from "../lib/terminal/indicators";
 import { review } from "../lib/terminal/review";
 import { OLD_RULES, RULES, type Rules } from "../lib/terminal/rules";
 import { build, type Snapshot } from "../lib/terminal/snapshot";
@@ -25,11 +26,16 @@ const older = (pages: number[]) => {
 };
 const spans: Record<Span, Recording> = { november: older([4, 3]), december: older([2, 1]), week: new Recording(snap) };
 
+/** Full figures of every run, for the independent check in checks/verify.py. */
+const runs: { hourly: number[]; pnl: number[]; quality: Quality }[] = [];
 const run = (rec: Recording, rules: Rules, limits: Limits): Outcome => {
   const { ret, hold, drawdown, trades, wins, costs, closed, curve, from, to } = backtest(rec, limits, rules);
   const tally = (kind: "trend" | "range") => { const own = closed.filter((c) => c.strategy === kind); return { trades: own.length, pnl: own.reduce((a, c) => a + c.pnl, 0) }; };
   const step = Math.max(1, Math.floor(curve.length / 200));
-  return { ret, hold, drawdown, trades, wins, costs, from, to, review: review(closed), strategies: { trend: tally("trend"), range: tally("range") }, luck: luck(closed), curve: curve.filter((_, i) => i % step === 0 || i === curve.length - 1).map((c) => ({ t: c.t, bot: Math.round(c.bot), hold: Math.round(c.hold) })) };
+  const hourly = curve.slice(0, -1).map((c) => c.bot);
+  const pnl = closed.map((c) => c.pnl);
+  runs.push({ hourly, pnl, quality: quality(hourly, pnl) });
+  return { ret, hold, drawdown, trades, wins, costs, quality: quality(hourly, pnl), from, to, review: review(closed), strategies: { trend: tally("trend"), range: tally("range") }, luck: luck(closed), curve: curve.filter((_, i) => i % step === 0 || i === curve.length - 1).map((c) => ({ t: c.t, bot: Math.round(c.bot), hold: Math.round(c.hold) })) };
 };
 const names = ["sizing", "edge", "regime", "groups", "pace"] as const;
 const each = <T>(f: (rec: Recording) => T) => ({ november: f(spans.november), december: f(spans.december), week: f(spans.week) });
@@ -40,6 +46,13 @@ const out: Experiment = {
   single: Object.fromEntries(names.map((n) => [n, each((rec) => run(rec, { ...OLD_RULES, [n]: true }, sideways).ret)])) as Experiment["single"],
 };
 writeFileSync("public/experiment.json", JSON.stringify(out));
+
+const candles = [...spans.week.tracks.values()].filter((x) => x.bars.length > 300).map(({ bars, pair }) => {
+  const c = bars.map((b) => b.c);
+  /* Over one bar our ATR is the plain true range, which TA-Lib has too. */
+  return { sym: pair.sym, bars: bars.map((b) => [b.h, b.l, b.c]), ema: ema(c, 20), rsi: rsi(c), macd: macd(c).hist, range: atrPct(bars, 1) };
+});
+writeFileSync("dist/verify.json", JSON.stringify({ runs, candles }));
 
 const pct = (x: number) => `${(x * 100).toFixed(2)}%`;
 for (const k of ["november", "december", "week"] as const) for (const w of ["before", "sideways", "six", "after"] as const) {
