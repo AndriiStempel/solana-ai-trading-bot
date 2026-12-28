@@ -66,6 +66,10 @@ test("час іде, рахунок переживає перезавантаж�
   const paused = await clock.innerText();
   await page.waitForTimeout(1500);
   await expect(clock).toHaveText(paused);
+  await page.reload();
+  await page.getByRole("button", { name: "Пауза запису" }).click();
+  const minutes = (x: string) => { const [h, m] = /(\d+):(\d+)/.exec(x)!.slice(1).map(Number); return h * 60 + m; };
+  expect(minutes(await clock.innerText())).toBeGreaterThanOrEqual(minutes(paused));
 });
 
 test("поповнення і вивід рухають рівно ту саму суму", async ({ page }) => {
@@ -223,6 +227,23 @@ test("новий рахунок починає з нуля, без угод у �
   await expect(page.getByTestId("profit")).toHaveText("$0,00");
   await page.getByRole("link", { name: "Перевірка на минулих тижнях" }).click();
   await expect(page.getByText("Просто тримати SOL")).toBeVisible();
+});
+
+test("бот стартує сам під час візиту, а «Стоп» діє до кінця візиту", async ({ page, context }) => {
+  await page.goto("/overview");
+  await expect(page.getByText("Бот запустився і торгує на записі ринку.")).toBeVisible();
+  await expect(page.getByText(/^0 з 18$/)).toBeAttached();
+  await page.getByRole("button", { name: "×300" }).click();
+  await expect(page.getByText(/^[1-9]\d* з 18$/)).toBeAttached({ timeout: 15_000 });
+  await page.getByRole("button", { name: "Стоп", exact: true }).click();
+  await page.getByRole("button", { name: /Не відкривати нові угоди/ }).click();
+  await expect(page.getByRole("button", { name: "Запустити", exact: true })).toBeVisible();
+  await page.reload();
+  await expect(page.getByRole("button", { name: "Запустити", exact: true })).toBeVisible();
+  const next = await context.newPage();
+  await next.goto("/overview");
+  await expect(next.getByRole("button", { name: "Стоп", exact: true })).toBeVisible();
+  await expect(next.getByRole("button", { name: "Запустити", exact: true })).toHaveCount(0);
 });
 
 test("огляд: період змінює прибуток, угода веде на графік, гаманець під рукою", async ({ page }) => {

@@ -19,7 +19,7 @@ describe("money", () => {
     expect(() => e.withdraw(funded(), "USDC", n, market({}))).toThrow(e.MoneyError);
   });
   test("withdrawal works while the bot runs, is paused or has hit its limits", () => {
-    const s = { ...funded(), pausedUntil: NOW + HOUR, limits: { ...e.DEFAULT_LIMITS, maxDailyLossUsd: 5 } };
+    const s = { ...funded(), pausedUntil: NOW + HOUR, limits: { ...e.SIX_LIMITS, maxDailyLossUsd: 5 } };
     expect(e.withdraw(s, "USDC", 5_000, market({})).vault!.USDC).toBe(0);
   });
   test("withdraw all sells positions first or hands over the tokens, and stops the bot", () => {
@@ -64,7 +64,7 @@ describe("entries", () => {
     ["size", { sizeUsd: 0 }, {}],
     ["cash", { sizeUsd: 1_000 }, {}, { vault: { USDC: 10, SOL: 50 } }],
     ["pause", {}, {}, { pausedUntil: NOW + 1 }],
-    ["slots", {}, {}, { limits: { ...e.DEFAULT_LIMITS, maxPositions: 0 } }],
+    ["slots", {}, {}, { limits: { ...e.SIX_LIMITS, maxPositions: 0 } }],
   ];
   test.each(blocked)("risk check %s blocks the trade", (id, over, quote, state) => {
     const s = e.runCycle({ ...funded(), ...state }, 1, "claude", [buy("AAA", over)], market({ AAA: { price: 100, ...quote } }));
@@ -125,9 +125,9 @@ describe("actions from the interface", () => {
     expect([s.positions.length, s.running]).toEqual([0, false]);
   });
   test("limits outside the range and unknown actions are refused", () => {
-    expect(() => apply(funded(), { type: "limits", limits: { ...e.DEFAULT_LIMITS, maxTradeUsd: 1e9 } }, m)).toThrow();
-    expect(() => apply(funded(), { type: "limits", limits: { ...e.DEFAULT_LIMITS, sideways: 1 as never } }, m)).toThrow();
-    expect(() => apply(funded(), { type: "limits", limits: { ...e.DEFAULT_LIMITS, maxPositions: "2" as never } }, m)).toThrow();
+    expect(() => apply(funded(), { type: "limits", limits: { ...e.SIX_LIMITS, maxTradeUsd: 1e9 } }, m)).toThrow();
+    expect(() => apply(funded(), { type: "limits", limits: { ...e.SIX_LIMITS, sideways: 1 as never } }, m)).toThrow();
+    expect(() => apply(funded(), { type: "limits", limits: { ...e.SIX_LIMITS, maxPositions: "2" as never } }, m)).toThrow();
     expect(() => apply(funded(), { type: "deposit", sym: "BTC" as never, amount: 1 }, m)).toThrow();
     expect(() => apply(funded(), { type: "transfer" } as never, m)).toThrow();
   });

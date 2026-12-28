@@ -17,7 +17,7 @@ export const market = (prices: Record<string, Partial<Fake>>, now = NOW, regime:
   },
 });
 export const buy = (mint: string, over: Partial<engine.Proposal> = {}): engine.Proposal => ({ mint, action: "buy", strategy: "trend", entry: 100, stop: 97, take: 106, sizeUsd: 500, confidence: 0.8, codes: ["trend_up"], against: ["ordinary"], ...over });
-export const funded = (usdc = 5_000) => ({ ...engine.deposit(engine.emptyState(), "USDC", usdc, market({})), running: true });
+export const funded = (usdc = 5_000) => ({ ...engine.deposit(engine.emptyState(), "USDC", usdc, market({})), running: true, limits: engine.SIX_LIMITS });
 
 export const pair = (mint: string, over: Partial<Pair> = {}): Pair => ({ mint, sym: mint, name: mint, decimals: 6, kind: "meme", price: 1, ch1h: 0, ch24h: 0, vol24h: 1e6, buy1h: 0.5, liq: 1e6, holders: 1000, organic: 50, topHolders: 10, block: null, ...over });
 

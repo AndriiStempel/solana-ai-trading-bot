@@ -8,9 +8,20 @@ import type { Candle } from "../terminal/types";
 import { Recording, type Phase } from "../terminal/world";
 import { TF_MS, type Backend, type Tf, type View } from "./backend";
 
-const KEY = "tradbot-replay-v5";
+const KEY = "tradbot-replay-v6";
 const TICK = 500;
 export const SPEEDS = [15, 60, 300] as const;
+
+/** True once per browser tab, so a reload does not count as a new visit. */
+function newVisit(): boolean {
+  try {
+    if (sessionStorage.getItem("tradbot-visit")) return false;
+    sessionStorage.setItem("tradbot-visit", "1");
+  } catch {
+    /* Storage is off, so nothing was saved either. */
+  }
+  return true;
+}
 
 let loading: Promise<Recording> | null = null;
 /** The recording is shared by the replay and the backtest and is fetched once. */
@@ -28,6 +39,8 @@ export class ReplayBackend implements Backend {
   readonly tfs: Tf[] = ["15m", "1h", "4h", "1d"];
   speed: number = 60;
   playing = true;
+  /** This is a new visit, so the page says that the bot started by itself. */
+  readonly greets: boolean;
   now: number;
   private state: engine.State;
   private current: View;
@@ -42,9 +55,16 @@ export class ReplayBackend implements Backend {
     const old = this.load();
     this.now = old?.now ?? 0;
     this.state = old?.state ?? engine.emptyState();
+    /* Every visit shows a working bot. A stop pressed by the visitor holds until they leave. */
+    this.greets = newVisit();
+    if (this.greets && old) {
+      if (this.ended || !this.state.vault) this.seed();
+      else this.state = { ...this.state, running: true };
+    }
     if (!old) this.seed();
     this.current = this.build();
     this.timer = setInterval(() => this.tick(), TICK);
+    addEventListener("pagehide", this.leave);
   }
 
   private load(): { now: number; state: engine.State } | null {
@@ -55,6 +75,8 @@ export class ReplayBackend implements Backend {
       return null;
     }
   }
+  /** A reload keeps the trades of the last seconds. */
+  private leave = () => this.save();
   private save() {
     this.saved = Date.now();
     try {
@@ -166,6 +188,7 @@ export class ReplayBackend implements Backend {
   trades = (mint: string) => (this.rec.snap.trades[mint] ?? []).map(([t, buy, usd, price], i) => ({ t, side: buy ? ("buy" as const) : ("sell" as const), usd, price, id: String(i) }));
   stop() {
     clearInterval(this.timer);
+    removeEventListener("pagehide", this.leave);
     this.save();
   }
 }

@@ -30,9 +30,12 @@ export type Limits = {
   sideways: boolean;
 };
 export type NumericLimit = Exclude<keyof Limits, "sideways">;
-export const DEFAULT_LIMITS: Limits = { maxTradeUsd: 1_000, maxPositions: 6, maxDailyLossUsd: 300, maxSlippagePct: 0.6, minLiquidityUsd: 100_000, maxHoldHours: 24, lossStreak: 4, riskPct: 1, maxOpenRiskPct: 5, maxPerKind: 3, maxTradesPerDay: 8, sideways: false };
+/** The limits every test up to 28 December 2026 ran with. */
+export const SIX_LIMITS: Limits = { maxTradeUsd: 1_000, maxPositions: 6, maxDailyLossUsd: 300, maxSlippagePct: 0.6, minLiquidityUsd: 100_000, maxHoldHours: 24, lossStreak: 4, riskPct: 1, maxOpenRiskPct: 5, maxPerKind: 3, maxTradesPerDay: 8, sideways: false };
+/** Three times the positions at about a third of the risk each, so the total that can be lost at the stops stays 5%. */
+export const DEFAULT_LIMITS: Limits = { ...SIX_LIMITS, maxPositions: 18, riskPct: 0.3, maxPerKind: 9, maxTradesPerDay: 24, lossStreak: 10 };
 export const LIMIT_RANGE: Record<NumericLimit, [number, number]> = {
-  maxTradeUsd: [10, 5_000], maxPositions: [1, 12], maxDailyLossUsd: [5, 5_000], maxSlippagePct: [0.1, 3], minLiquidityUsd: [20_000, 5_000_000], maxHoldHours: [1, 168], lossStreak: [2, 10], riskPct: [0.1, 3], maxOpenRiskPct: [0.5, 5], maxPerKind: [1, 12], maxTradesPerDay: [1, 50],
+  maxTradeUsd: [10, 5_000], maxPositions: [1, 30], maxDailyLossUsd: [5, 5_000], maxSlippagePct: [0.1, 3], minLiquidityUsd: [20_000, 5_000_000], maxHoldHours: [1, 168], lossStreak: [2, 10], riskPct: [0.1, 3], maxOpenRiskPct: [0.5, 5], maxPerKind: [1, 30], maxTradesPerDay: [1, 50],
 };
 export const validLimits = (l: Limits) => typeof l.sideways === "boolean" && (Object.keys(LIMIT_RANGE) as NumericLimit[]).every((k) => Number.isFinite(l[k]) && l[k] >= LIMIT_RANGE[k][0] && l[k] <= LIMIT_RANGE[k][1]);
 

@@ -76,6 +76,9 @@ export function Providers({ children, hosted = false, framed = false, ask = null
     setTimeout(() => setToasts((all) => all.filter((x) => x.id !== id)), 5000);
   }, []);
 
+  const tr = useRef(t);
+  tr.current = t;
+
   useEffect(() => {
     const p = readPrefs();
     if (p.lang === "en") setLangState("en");
@@ -97,12 +100,17 @@ export function Providers({ children, hosted = false, framed = false, ask = null
       setView(b.view());
     };
     if (source === "live") start(new LiveBackend());
-    else recording(snapshotUrl).then((rec) => live && start(new ReplayBackend(rec))).catch(() => live && setFailed(true));
+    else recording(snapshotUrl).then((rec) => {
+      if (!live) return;
+      const b = new ReplayBackend(rec);
+      start(b);
+      if (b.greets) say("plain", tr.current("Бот запустився і торгує на записі ринку. Гроші віртуальні.", "The bot has started and trades on a market recording. The money is virtual."));
+    }).catch(() => live && setFailed(true));
     return () => {
       live = false;
       made?.stop();
     };
-  }, [source, snapshotUrl]);
+  }, [source, snapshotUrl, say]);
 
   /* Announce what the bot did since the last view. The first view only sets the mark. */
   const seen = useRef<{ mode: string; closed: string | undefined; opened: number } | null>(null);

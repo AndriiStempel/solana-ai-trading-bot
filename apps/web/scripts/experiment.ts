@@ -1,8 +1,9 @@
 // Compares the first rules with the new ones and writes public/experiment.json.
 // "week" is the recording the first rules were judged on, "december" the three weeks before it. Sideways trades were
 // switched off because of those two, so only "november" is a fair test of that choice. It has now been used too.
+// The limit of 18 positions came after all three, so none of them is a fair test of it.
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
-import { DEFAULT_LIMITS } from "../lib/terminal/engine";
+import { DEFAULT_LIMITS, SIX_LIMITS, type Limits } from "../lib/terminal/engine";
 import { luck, type Experiment, type Outcome, type Span } from "../lib/terminal/experiment";
 import { review } from "../lib/terminal/review";
 import { OLD_RULES, RULES, type Rules } from "../lib/terminal/rules";
@@ -24,23 +25,24 @@ const older = (pages: number[]) => {
 };
 const spans: Record<Span, Recording> = { november: older([4, 3]), december: older([2, 1]), week: new Recording(snap) };
 
-const run = (rec: Recording, rules: Rules, sideways: boolean): Outcome => {
-  const { ret, hold, drawdown, trades, wins, costs, closed, curve, from, to } = backtest(rec, { ...DEFAULT_LIMITS, sideways }, rules);
+const run = (rec: Recording, rules: Rules, limits: Limits): Outcome => {
+  const { ret, hold, drawdown, trades, wins, costs, closed, curve, from, to } = backtest(rec, limits, rules);
   const tally = (kind: "trend" | "range") => { const own = closed.filter((c) => c.strategy === kind); return { trades: own.length, pnl: own.reduce((a, c) => a + c.pnl, 0) }; };
   const step = Math.max(1, Math.floor(curve.length / 200));
   return { ret, hold, drawdown, trades, wins, costs, from, to, review: review(closed), strategies: { trend: tally("trend"), range: tally("range") }, luck: luck(closed), curve: curve.filter((_, i) => i % step === 0 || i === curve.length - 1).map((c) => ({ t: c.t, bot: Math.round(c.bot), hold: Math.round(c.hold) })) };
 };
 const names = ["sizing", "edge", "regime", "groups", "pace"] as const;
 const each = <T>(f: (rec: Recording) => T) => ({ november: f(spans.november), december: f(spans.december), week: f(spans.week) });
-const all = (rules: Rules, sideways = false) => each((rec) => run(rec, rules, sideways));
+const all = (rules: Rules, limits = SIX_LIMITS) => each((rec) => run(rec, rules, limits));
+const sideways = { ...SIX_LIMITS, sideways: true };
 const out: Experiment = {
-  made: Date.now(), pairs: spans.november.tracks.size, before: all(OLD_RULES), after: all(RULES), sideways: all(RULES, true),
-  single: Object.fromEntries(names.map((n) => [n, each((rec) => run(rec, { ...OLD_RULES, [n]: true }, true).ret)])) as Experiment["single"],
+  made: Date.now(), pairs: spans.november.tracks.size, before: all(OLD_RULES), after: all(RULES, DEFAULT_LIMITS), six: all(RULES), sideways: all(RULES, sideways),
+  single: Object.fromEntries(names.map((n) => [n, each((rec) => run(rec, { ...OLD_RULES, [n]: true }, sideways).ret)])) as Experiment["single"],
 };
 writeFileSync("public/experiment.json", JSON.stringify(out));
 
 const pct = (x: number) => `${(x * 100).toFixed(2)}%`;
-for (const k of ["november", "december", "week"] as const) for (const w of ["before", "sideways", "after"] as const) {
+for (const k of ["november", "december", "week"] as const) for (const w of ["before", "sideways", "six", "after"] as const) {
   const r = out[w][k];
   console.log(k, w, pct(r.ret), "SOL", pct(r.hold), "drawdown", pct(r.drawdown), `${r.wins}/${r.trades}`, "costs", r.costs.toFixed(0), JSON.stringify(r.strategies), "luck", r.luck.join(), new Date(r.from).toISOString(), new Date(r.to).toISOString());
 }

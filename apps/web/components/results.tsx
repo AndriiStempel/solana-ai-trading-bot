@@ -18,7 +18,7 @@ export function Results() {
   const [span, setSpan] = useState<Span>("november");
   useEffect(() => {
     let on = true;
-    fetch(framed ? "experiment.json" : "/experiment.json").then((r) => (r.ok ? r.json() : Promise.reject())).then((v: Experiment) => on && (v.after?.november ? setX(v) : setFailed(true))).catch(() => on && setFailed(true));
+    fetch(framed ? "experiment.json" : "/experiment.json").then((r) => (r.ok ? r.json() : Promise.reject())).then((v: Experiment) => on && (v.six?.november ? setX(v) : setFailed(true))).catch(() => on && setFailed(true));
     return () => void (on = false);
   }, [framed]);
   if (failed) return <Page title={t("Перевірка на історії", "Backtest")}><p>{t("Результати не завантажилися. Оновіть сторінку.", "The results did not load. Refresh the page.")}</p></Page>;
@@ -42,7 +42,7 @@ export function Results() {
 
   return (
     <Page title={title}>
-      <p className="mt-0 max-w-[72ch] text-lg text-soft">{t(`Чесна перевірка поточного бота лише одна: ${dates(x.after.november)}. Правила зафіксовано до того, як бот побачив ці дані. Обидва грудневі періоди вже вплинули на вибір правил, тому їм вірити менше. Старт $10 000, Claude участі не брав.`, `Only one span tests the current bot fairly: ${dates(x.after.november)}. The rules were fixed before the bot saw that data. Both December spans already shaped the rules, so they count for less. Start of $10,000; Claude took no part.`)}</p>
+      <p className="mt-0 max-w-[72ch] text-lg text-soft">{t(`До 18 позицій одночасно бот тримає з 28 грудня, а всі ці тижні ми бачили раніше. Тому чесної перевірки на нових даних для нього ще немає. Правила входу перевірено чесно лише на ${dates(x.after.november)}, тоді бот тримав до 6 позицій. Старт $10 000, Claude участі не брав.`, `The bot has held up to 18 positions since 28 December, and all of these weeks had been seen before. So it has no fair test on new data yet. The entry rules were tested fairly only on ${dates(x.after.november)}, with up to 6 positions. Start of $10,000; Claude took no part.`)}</p>
       <Tabs className="border-b border-line" label={t("Період", "Period")} value={span} onChange={setSpan} items={SPANS.map((k) => [k, dates(x.after[k])])} />
       <div className="my-6 flex flex-wrap gap-x-14 gap-y-4">
         {([[t("Після змін", "After the changes"), after.ret], [t("До змін", "Before"), before.ret], [t("Просто тримати SOL", "Simply holding SOL"), after.hold]] as const).map(([k, v]) => <div key={k}><div className="text-soft">{k}</div><div className={cx("num display text-[clamp(30px,4.4vw,48px)] leading-tight", tone(v))}>{signedPct(lang, v)}</div></div>)}
@@ -69,7 +69,7 @@ export function Results() {
           ])}
         </section>
         <section><h2 className="m-0 mb-2 text-lg">{t("Що дає кожна зміна окремо", "What each change does by itself")}</h2>
-          {table([t("Старі правила плюс", "Old rules plus"), ...SPANS.map((k) => day(lang, x.after[k].from))], [[t("нічого", "nothing"), ...SPANS.map((k) => pct(x.before[k].ret))], ...names.map(([k, n]) => [n, ...SPANS.map((s) => pct(x.single[k][s]))]), [t("усе разом", "all of them"), ...SPANS.map((k) => pct(x.sideways[k].ret))], [t("усе, без угод у русі вбік", "all, without sideways trades"), ...SPANS.map((k) => pct(x.after[k].ret))]])}
+          {table([t("Старі правила плюс", "Old rules plus"), ...SPANS.map((k) => day(lang, x.after[k].from))], [[t("нічого", "nothing"), ...SPANS.map((k) => pct(x.before[k].ret))], ...names.map(([k, n]) => [n, ...SPANS.map((s) => pct(x.single[k][s]))]), [t("усе разом", "all of them"), ...SPANS.map((k) => pct(x.sideways[k].ret))], [t("усе, без угод у русі вбік", "all, without sideways trades"), ...SPANS.map((k) => pct(x.six[k].ret))], [t("те саме, до 18 позицій (зараз)", "the same, up to 18 positions (now)"), ...SPANS.map((k) => pct(x.after[k].ret))]])}
         </section>
         <section><h2 className="m-0 mb-2 text-lg">{t("Чому цьому не варто вірити на слово", "Why not to take this at face value")}</h2>
           <ul className="m-0 grid list-disc gap-2 pl-5 text-soft">

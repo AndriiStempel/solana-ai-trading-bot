@@ -7,12 +7,13 @@ export type Candidate = { pair: Pair; f: Features; spreadPct: number; held: bool
 export const CANDIDATES = 8;
 
 /** Code narrows 200 pairs to a handful before any model is asked. */
-export function shortlist(all: Candidate[], sideways: boolean, rules: Rules = RULES): Candidate[] {
+export function shortlist(all: Candidate[], { sideways, maxPositions }: Pick<Limits, "sideways" | "maxPositions">, rules: Rules = RULES): Candidate[] {
   const held = all.filter((c) => c.held);
   /* A cheap sideways pair has a low trend score by nature, so it is ranked by how far it fell. */
   const rank = (c: Candidate) => (sideways && rules.regime && cheapInRange(c.f) ? 60 - 10 * c.f.deviation : c.f.score);
   const fresh = all.filter((c) => !c.held && !c.pair.block && rank(c) >= 62).sort((a, b) => rank(b) - rank(a));
-  return [...held, ...fresh].slice(0, CANDIDATES);
+  /* Open positions are looked at again too, so the list grows with their limit or they would crowd out new pairs. */
+  return [...held, ...fresh.slice(0, CANDIDATES)].slice(0, Math.max(CANDIDATES, maxPositions + 2));
 }
 
 export const stopDistance = (f: Features) => Math.min(0.08, Math.max(0.015, f.atr * 5));

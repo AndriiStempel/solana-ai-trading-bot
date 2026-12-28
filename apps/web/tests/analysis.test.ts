@@ -6,7 +6,7 @@ import { levels, zones } from "@/lib/terminal/levels";
 import { analyse, WARMUP } from "@/lib/terminal/signals";
 import { build, pack, unpack } from "@/lib/terminal/snapshot";
 import { backtest, Recording, SOL_MINT } from "@/lib/terminal/world";
-import { DEFAULT_LIMITS } from "@/lib/terminal/engine";
+import { DEFAULT_LIMITS, SIX_LIMITS } from "@/lib/terminal/engine";
 import { compact, parseAmount, price } from "@/lib/format";
 import { features, pair, walk } from "./helpers";
 
@@ -129,7 +129,7 @@ describe("AI answers", () => {
   });
   test("the shortlist keeps held pairs, drops blocked and weak ones", () => {
     const more = Array.from({ length: 20 }, (_, i) => ({ ...list[0], pair: pair(`C${i}`), f: features({ score: 60 + i }) }));
-    const s = shortlist([...more, { ...list[0], pair: pair("BAD", { block: "issuer" }), f: features({ score: 99 }) }, list[1]], false);
+    const s = shortlist([...more, { ...list[0], pair: pair("BAD", { block: "issuer" }), f: features({ score: 99 }) }, list[1]], SIX_LIMITS);
     expect(s).toHaveLength(8);
     expect(s[0].pair.mint).toBe("BBB");
     expect(s.some((c) => c.pair.mint === "BAD")).toBe(false);

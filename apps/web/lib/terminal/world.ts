@@ -103,7 +103,7 @@ export class Recording {
       const price = this.price(tr, now);
       if (f && price) all.push({ pair: { ...tr.pair, price }, f, held: s.positions.some((p) => p.mint === tr.pair.mint), spreadPct: impact(this.depth[tr.pair.mint], "buy", 1_000, tr.pair.liq) * 100 });
     }
-    return shortlist(all, s.limits.sideways, rules);
+    return shortlist(all, s.limits, rules);
   }
 
   /** Moves the paper account from one moment to the next, stopping at every point where a price path turns. */

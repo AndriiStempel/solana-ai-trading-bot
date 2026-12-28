@@ -13,7 +13,7 @@ const failed = (s: e.State) => s.decisions[0].checks.filter((c) => !c.ok).map((c
 describe("size comes from the loss", () => {
   test("one trade cannot lose more than its share at the stop, costs included", () => {
     const m = market({ AAA: { price: 100 } });
-    const s = run({ ...funded(5_000), limits: { ...e.DEFAULT_LIMITS, maxTradeUsd: 5_000 } }, [buy("AAA", { stop: 90, take: 130, sizeUsd: 5_000 })], m);
+    const s = run({ ...funded(5_000), limits: { ...e.SIX_LIMITS, maxTradeUsd: 5_000 } }, [buy("AAA", { stop: 90, take: 130, sizeUsd: 5_000 })], m);
     expect(s.positions).toHaveLength(1);
     const lost = e.closePosition(s, s.positions[0].id, market({ AAA: { price: 90 } }), "stop").closed[0].pnl;
     expect(lost).toBeLessThan(-45);
@@ -21,12 +21,12 @@ describe("size comes from the loss", () => {
     expect(s.decisions[0].worstUsd).toBeLessThanOrEqual(50);
   });
   test("a wider stop gives a smaller trade, and the owner's cap still holds", () => {
-    const size = (stop: number) => run({ ...funded(5_000), limits: { ...e.DEFAULT_LIMITS, maxTradeUsd: 2_000 } }, [buy("AAA", { stop, take: 140, sizeUsd: 9_999 })], market({ AAA: { price: 100 } })).decisions[0].sizeUsd;
+    const size = (stop: number) => run({ ...funded(5_000), limits: { ...e.SIX_LIMITS, maxTradeUsd: 2_000 } }, [buy("AAA", { stop, take: 140, sizeUsd: 9_999 })], market({ AAA: { price: 100 } })).decisions[0].sizeUsd;
     expect(size(88)).toBeLessThan(size(94));
     expect(size(99)).toBe(2_000);
   });
   test("all open trades together stay inside the total risk", () => {
-    let s: e.State = { ...funded(10_000), limits: { ...e.DEFAULT_LIMITS, maxTradeUsd: 5_000, riskPct: 3, maxOpenRiskPct: 5, maxPerKind: 12 } };
+    let s: e.State = { ...funded(10_000), limits: { ...e.SIX_LIMITS, maxTradeUsd: 5_000, riskPct: 3, maxOpenRiskPct: 5, maxPerKind: 12 } };
     const m = market(Object.fromEntries(["A", "B", "C", "D"].map((k) => [k, { price: 100 }])));
     s = run(s, ["A", "B", "C", "D"].map((k) => buy(k, { stop: 88, take: 150, sizeUsd: 5_000 })), m);
     expect(e.openRisk(s)).toBeLessThanOrEqual(e.equity(s, m) * 0.05 + 1);
@@ -50,9 +50,18 @@ describe("new checks", () => {
     const s = run(funded(), [...names, "X"].map((k) => buy(k, { sizeUsd: 100 })), m);
     expect(s.positions.map((p) => p.sym).sort()).toEqual(["A", "B", "C", "X"]);
   });
+  test("up to 18 positions fit, and together they risk no more than five percent", () => {
+    const names = Array.from({ length: 24 }, (_, i) => `T${i}`);
+    const kinds = ["meme", "defi", "other"] as const;
+    const m = market(Object.fromEntries(names.map((k, i) => [k, { price: 100, kind: kinds[i % 3] }])));
+    const s = run({ ...funded(10_000), limits: e.DEFAULT_LIMITS }, names.map((k) => buy(k, { stop: 92, take: 120, sizeUsd: 1_000 })), m);
+    expect(s.positions).toHaveLength(18);
+    expect(e.openRisk(s)).toBeLessThanOrEqual(e.equity(s, m) * 0.05);
+    expect(s.vault!.USDC).toBeGreaterThan(0);
+  });
   test("the number of trades a day is limited and starts again the next day", () => {
     const m = (now: number) => market({ A: { price: 100 }, B: { price: 100 } }, now);
-    const s = run({ ...funded(), limits: { ...e.DEFAULT_LIMITS, maxTradesPerDay: 1 } }, [buy("A"), buy("B")], m(NOW));
+    const s = run({ ...funded(), limits: { ...e.SIX_LIMITS, maxTradesPerDay: 1 } }, [buy("A"), buy("B")], m(NOW));
     expect(failed(s)).toEqual(["pace"]);
     expect(run(s, [buy("B")], m(NOW + 24 * HOUR), 2).positions).toHaveLength(2);
   });
@@ -60,21 +69,21 @@ describe("new checks", () => {
 
 describe("two strategies", () => {
   const cheap = features({ regime: "range", deviation: -2.5, rsi: 28, mean: 1.05, score: 30 });
-  const sideways = { ...e.DEFAULT_LIMITS, sideways: true };
+  const sideways = { ...e.SIX_LIMITS, sideways: true };
   const c = { pair: pair("AAA"), f: cheap, spreadPct: 0.1, held: false };
   test("a sideways market is bought at its lower edge with the average as the target", () => {
-    expect(shortlist([c], true)).toHaveLength(1);
-    expect(shortlist([c], true, OLD_RULES)).toHaveLength(0);
+    expect(shortlist([c], sideways)).toHaveLength(1);
+    expect(shortlist([c], sideways, OLD_RULES)).toHaveLength(0);
     expect(ruleProposals([c], 1e4, sideways)[0]).toMatchObject({ action: "buy", strategy: "range", take: 1.05 });
     for (const regime of ["up", "down"] as const) expect(cheapInRange({ ...cheap, regime })).toBe(false);
   });
   test("sideways trades are off unless switched on, for the rules and for Claude", () => {
-    expect(shortlist([c], false)).toHaveLength(0);
-    expect(ruleProposals([c], 1e4, e.DEFAULT_LIMITS)[0].action).toBe("hold");
+    expect(shortlist([c], e.SIX_LIMITS)).toHaveLength(0);
+    expect(ruleProposals([c], 1e4, e.SIX_LIMITS)[0].action).toBe("hold");
     const m = market({ AAA: { price: 100, features: features({ regime: "range" }) } });
     expect(failed(run(funded(), [buy("AAA", { strategy: "range" })], m))).toEqual(["regime"]);
     expect(run({ ...funded(), limits: sideways }, [buy("AAA", { strategy: "range" })], m).positions).toHaveLength(1);
-    const { sideways: _, ...older } = e.DEFAULT_LIMITS;
+    const { sideways: _, ...older } = e.SIX_LIMITS;
     expect(e.restore({ ...funded(), limits: older })!.limits.sideways).toBe(false);
   });
   test("a weak trend score does not close a sideways trade, a falling trend does", () => {
@@ -143,7 +152,7 @@ describe("when things break", () => {
     delete old.limits.riskPct;
     for (const k of ["strategy", "kind", "quoted", "sol"]) delete old.positions[0][k];
     const s = e.restore(old)!;
-    expect(s.limits.riskPct).toBe(1);
+    expect(s.limits.riskPct).toBe(e.DEFAULT_LIMITS.riskPct);
     expect(s.positions[0]).toMatchObject({ strategy: "trend", quoted: s.positions[0].entry });
     expect(e.restore({ version: 1 })).toBeNull();
     expect(e.restore(null)).toBeNull();

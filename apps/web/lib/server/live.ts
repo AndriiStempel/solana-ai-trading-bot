@@ -180,7 +180,7 @@ class Live {
         const px = this.price.get(pair.mint);
         return f && px ? [{ pair: { ...pair, price: px.v }, f, held: this.state.positions.some((p) => p.mint === pair.mint), spreadPct: impact(this.depth.get(pair.mint), "buy", 1_000, pair.liq) * 100 }] : [];
       }),
-      this.state.limits.sideways,
+      this.state.limits,
     );
   }
 
