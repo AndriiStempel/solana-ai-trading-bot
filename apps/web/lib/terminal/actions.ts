@@ -26,7 +26,7 @@ export function apply(s: engine.State, a: Action, m: engine.Market): engine.Stat
       if (s.positions.some((p) => p.id === a.id && !m.quote(p.mint))) throw new engine.MoneyError("price");
       return engine.mark(engine.closePosition(s, String(a.id), m, "manual"), m);
     case "limits": {
-      const limits = Object.fromEntries([...Object.keys(engine.LIMIT_RANGE), "sideways", "bold"].map((k) => [k, a.limits[k as keyof engine.Limits]])) as engine.Limits;
+      const limits = Object.fromEntries([...Object.keys(engine.LIMIT_RANGE), "sideways", "style"].map((k) => [k, a.limits[k as keyof engine.Limits]])) as engine.Limits;
       if (!engine.validLimits(limits)) throw new engine.MoneyError("amount");
       return { ...s, limits };
     }

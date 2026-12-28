@@ -1,5 +1,5 @@
 import { atrPct, ema, macd, rsi, vwap } from "./indicators";
-import { RANGE_ENTRY, TREND_EFFICIENCY } from "./rules";
+import { RANGE_ENTRY, REBOUND, TREND_EFFICIENCY } from "./rules";
 import type { Candle } from "./types";
 
 export const BAR = 900_000;
@@ -27,9 +27,27 @@ export type Features = {
   mean: number;
   deviation: number;
   score: number;
+  /** Fall over the last 4 hours in usual deviations of the past 4 days, or null while there is too little history. */
+  drop: number | null;
+  /** The candle closed a full hour. The rebound rule was tested on hourly closes only. */
+  hour: boolean;
 };
 
 const squash = (x: number) => Math.tanh(x);
+
+/** Four-hour log return against its usual size, from 96 hourly steps that end at this candle. */
+function dropAt(close: number[], i: number): number | null {
+  if (i < 384) return null;
+  let sum = 0;
+  let squares = 0;
+  for (let k = 0; k < 96; k++) {
+    const r = Math.log(close[i - 4 * k] / close[i - 4 * k - 4]);
+    sum += r;
+    squares += r * r;
+  }
+  const sd = Math.sqrt(Math.max(0, squares / 96 - (sum / 96) ** 2));
+  return sd > 1e-9 ? Math.log(close[i] / close[i - 16]) / (sd * 2) : null;
+}
 
 /** Scores every closed bar from that bar and earlier ones only, so a backtest cannot see the future. */
 export function analyse(cs: Candle[]): (Features | null)[] {
@@ -73,18 +91,21 @@ export function analyse(cs: Candle[]): (Features | null)[] {
     const vwapGap = (c.c - vw[i]!) / unit;
     const hot = Math.max(0, r[i]! - 74) * 1.1 + Math.max(0, vwapGap - 6) * 2;
     const raw = 50 + 16 * squash(trend * 0.8) + 12 * squash(momentum * 2.5) + 10 * squash(breakout * 0.6 + 0.6) + 8 * squash(vwapGap * 0.3) + 5 * squash((volume - 1) * 0.8) * Math.sign(trend) - hot;
-    return { close: c.c, trend, momentum, breakout, vwapGap, rsi: r[i]!, atr: a, volume, high, low, regime, mean, deviation, score: Math.round(Math.max(0, Math.min(100, raw))) };
+    return { close: c.c, trend, momentum, breakout, vwapGap, rsi: r[i]!, atr: a, volume, high, low, regime, mean, deviation, score: Math.round(Math.max(0, Math.min(100, raw))), drop: dropAt(close, i), hour: (c.t + BAR) % 3_600_000 === 0 };
   });
 }
 
 /** A sideways market that has dropped to its lower edge. Never true in a trend. */
 export const cheapInRange = (f: Features) => f.regime === "range" && f.deviation <= -RANGE_ENTRY.deviations && f.rsi < RANGE_ENTRY.rsi;
 
-export type ReasonCode = "range_low" | "trend_up" | "momentum_up" | "breakout" | "volume" | "above_vwap" | "hot" | "trend_down" | "flat";
+/** A fall sharp enough for the rebound rule. */
+export const fell = (f: Features) => f.drop !== null && f.drop <= -REBOUND.drop;
+
+export type ReasonCode = "sharp_fall" | "range_low" | "trend_up" | "momentum_up" | "breakout" | "volume" | "above_vwap" | "hot" | "trend_down" | "flat";
 
 /** The strongest facts behind a score, in plain categories the interface can translate. */
 export function reasons(f: Features): ReasonCode[] {
-  const out: ReasonCode[] = cheapInRange(f) ? ["range_low"] : [];
+  const out: ReasonCode[] = [...(fell(f) ? ["sharp_fall" as const] : []), ...(cheapInRange(f) ? ["range_low" as const] : [])];
   if (f.trend > 0.35) out.push("trend_up");
   if (f.trend < -0.35) out.push("trend_down");
   if (f.breakout > 0) out.push("breakout");

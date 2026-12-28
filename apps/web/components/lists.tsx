@@ -33,7 +33,7 @@ function Rail({ p, now }: { p: Position; now: number }) {
 export function Positions({ view }: { view: View }) {
   const { t, lang, act, setPick, setTab, setRadar } = useStore();
   const rows = new Map(view.rows.map((r) => [r.mint, r]));
-  if (!view.state.positions.length) return <Empty>{t("Відкритих позицій немає. Бот чекає на сильний сигнал.", "No open positions. The bot is waiting for a strong signal.")}</Empty>;
+  if (!view.state.positions.length) return <Empty>{view.state.limits.style === "rebound" ? t("Відкритих позицій немає. Бот чекає, поки ліквідна монета різко впаде. Таке буває не щодня.", "No open positions. The bot is waiting for a sharp fall of a liquid coin. That does not happen every day.") : t("Відкритих позицій немає. Бот чекає на сильний сигнал.", "No open positions. The bot is waiting for a strong signal.")}</Empty>;
   return (
     <ul className="@container m-0 list-none divide-y divide-line p-0">
       {view.state.positions.map((p) => {
@@ -91,7 +91,7 @@ export function DecisionRow({ d, open: start = false }: { d: Decision; open?: bo
         <div className="mt-2 pl-0 sm:pl-16">
           {d.outcome === "blocked" && <p className="mt-0">{whyText(t, d)}</p>}
           <dl className="num m-0 flex flex-wrap gap-x-5 gap-y-1">
-            {([[t("Вирішив", "Decided by"), d.by === "claude" ? "Claude" : d.by === "grok" ? "Grok" : t("правила", "rules")], [t("Оцінка", "Score"), d.score], ["RSI", d.rsi], ...(d.action === "buy" ? [[t("Впевненість", "Confidence"), `${Math.round(d.confidence * 100)}%`], [t("Вхід", "Entry"), price(lang, d.entry)], [t("Стратегія", "Strategy"), d.strategy === "range" ? t("рух убік", "sideways") : t("тренд", "trend")], ["Stop-loss", price(lang, d.stop)], ["Take-profit", price(lang, d.take)], [t("Розмір", "Size"), usd(lang, d.sizeUsd, 0)]] : [])] as [string, ReactNode][]).map(([k, v]) => <div key={k} className="flex gap-1.5"><dt className="text-mute">{k}</dt><dd className="m-0 font-semibold">{v}</dd></div>)}
+            {([[t("Вирішив", "Decided by"), d.by === "claude" ? "Claude" : d.by === "grok" ? "Grok" : t("правила", "rules")], [t("Оцінка", "Score"), d.score], ["RSI", d.rsi], ...(d.action === "buy" ? [[t("Впевненість", "Confidence"), `${Math.round(d.confidence * 100)}%`], [t("Вхід", "Entry"), price(lang, d.entry)], [t("Стратегія", "Strategy"), d.strategy === "range" ? t("рух убік", "sideways") : d.strategy === "rebound" ? t("відскок", "rebound") : t("тренд", "trend")], ["Stop-loss", price(lang, d.stop)], ["Take-profit", price(lang, d.take)], [t("Розмір", "Size"), usd(lang, d.sizeUsd, 0)]] : [])] as [string, ReactNode][]).map(([k, v]) => <div key={k} className="flex gap-1.5"><dt className="text-mute">{k}</dt><dd className="m-0 font-semibold">{v}</dd></div>)}
           </dl>
           {d.action === "buy" && <p className="mb-0"><span className="text-warn">{t("Проти: ", "Against: ")}</span>{whyNotText(t, d)}{d.worstUsd > 0 && <span className="num"> {t("Якщо спрацює стоп, збиток до", "If the stop fires, the loss is up to")} <b className="text-loss">{usd(lang, d.worstUsd)}</b>.</span>}</p>}
           {d.invalidation && <p className="mb-0 text-soft">{t("Скасує ідею: ", "What cancels it: ")}{d.invalidation}</p>}

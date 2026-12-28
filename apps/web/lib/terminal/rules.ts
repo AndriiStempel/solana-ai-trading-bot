@@ -30,3 +30,8 @@ export const RANGE_ENTRY = { deviations: 2, rsi: 35 };
 export const DRAWDOWN = { share: 0.04, hours: 48 };
 /** After this many closed trades that lost money together within `days`, a pair rests for `restHours`. */
 export const LOSER = { trades: 2, days: 3, restHours: 24 };
+/**
+ * Buys a liquid coin after a 4-hour fall of this many usual deviations and sells a day later or at the stop.
+ * Written down in checks/dip-plan.md before it was run on May to November, where it ended about level.
+ */
+export const REBOUND = { drop: 3, stop: 0.1, take: 0.3, maxCostPct: 0.4 };

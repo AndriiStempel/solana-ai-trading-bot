@@ -7,7 +7,8 @@ import { ReplayBackend } from "@/lib/client/replay";
 import { compact, dateTime, num, price, signedPct, time, usd, type Lang } from "@/lib/format";
 import { STALE_MS } from "@/lib/terminal/engine";
 import { impact, ladder } from "@/lib/terminal/fills";
-import { buyScore } from "@/lib/terminal/analyst";
+import { REBOUND } from "@/lib/terminal/rules";
+import { calls } from "@/lib/terminal/analyst";
 import { reasons } from "@/lib/terminal/signals";
 import { structure } from "@/lib/terminal/structure";
 import { blockText, phaseText, reasonText, regimeText } from "@/lib/terminal/text";
@@ -140,11 +141,11 @@ function Mind({ view, row }: { view: View; row: Row }) {
   const { t, lang, ask, backend, say } = useStore();
   const [asking, setAsking] = useState(false);
   const { state, phase } = view;
-  const strong = view.rows.filter((r) => !r.block && (r.score ?? 0) >= buyScore(state.limits)).length;
+  const strong = view.rows.filter((r) => !r.block && !!r.f && calls(r.f, state.limits)).length;
   const last = state.decisions.find((d) => d.mint === row.mint);
   const f = row.f;
   const tradable = view.rows.filter((r) => !r.block).length;
-  const rated = view.rows.filter((r) => !r.block && r.score !== null).length;
+  const rated = view.rows.filter((r) => !r.block && r.f && (state.limits.style !== "rebound" || r.f.drop !== null)).length;
   const sentence = {
     off: state.vault ? t("Нових угод не буде, доки ви не запустите бота.", "No new trades until you start the bot.") : t("Поповніть сейф віртуальними коштами, щоб почати.", "Fund the vault with virtual money to begin."),
     wait: t(`Серія збитків. Нові угоди після ${time(lang, state.pausedUntil)}.`, `A losing streak. New trades after ${time(lang, state.pausedUntil)}.`),
@@ -175,6 +176,7 @@ function Mind({ view, row }: { view: View; row: Row }) {
             <dl className="num m-0 grid grid-cols-2 gap-x-6">{([["RSI", Math.round(f.rsi)], ["ATR", signedPct(lang, f.atr).replace("+", "")], [t("Об'єм", "Volume"), `×${num(lang, f.volume, 1)}`], ["VWAP", signedPct(lang, f.vwapGap * f.atr)]] as [string, ReactNode][]).map(([k, v]) => <div key={k} className="flex justify-between"><dt className="text-mute">{k}</dt><dd className="m-0 font-semibold">{v}</dd></div>)}</dl>
           </>
         ) : <p className="my-1 text-mute">{t("Історія свічок ще завантажується, оцінки немає.", "Candle history is still loading, so there is no score.")}</p>}
+        {f && state.limits.style === "rebound" && <p className="mb-0 mt-2">{f.drop === null ? t("Для стилю «Відскок» ще замало історії цієї пари.", "Too little history of this pair for the rebound style yet.") : t(`Рух за 4 години: ${num(lang, f.drop, 1)} звичайного. Бот купує від −${REBOUND.drop}, одразу після закриття години.`, `Move over 4 hours: ${num(lang, f.drop, 1)} of the usual. The bot buys from −${REBOUND.drop}, right after the hour closes.`)}</p>}
         <Shape row={row} />
         {row.block && <p className="mb-0 mt-2 flex gap-2 text-warn"><TriangleAlert size={18} className="mt-0.5 shrink-0" aria-hidden />{blockText(t, row.block)}. {t("Бот цю пару не торгує.", "The bot does not trade this pair.")}</p>}
       </div>

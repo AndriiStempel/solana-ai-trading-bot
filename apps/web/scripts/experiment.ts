@@ -2,9 +2,10 @@
 // "week" is the recording the first rules were judged on, "december" the three weeks before it. Sideways trades were
 // switched off because of those two, so only "november" is a fair test of that choice. It has now been used too.
 // The bold style came last of all, with its thresholds fixed before its first run.
+// The rebound style was tuned on these three spans and then run once on "unseen", May to November (checks/dip-plan.md).
 // The limit of 18 positions came after all three, so none of them is a fair test of it.
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
-import { BOLD_LIMITS, DEFAULT_LIMITS, SIX_LIMITS, type Limits } from "../lib/terminal/engine";
+import { BOLD_LIMITS, DEFAULT_LIMITS, REBOUND_LIMITS, SIX_LIMITS, type Limits, type Strategy } from "../lib/terminal/engine";
 import { luck, quality, type Experiment, type Quality, type Outcome, type Span } from "../lib/terminal/experiment";
 import { atrPct, ema, macd, rsi } from "../lib/terminal/indicators";
 import { review } from "../lib/terminal/review";
@@ -27,16 +28,34 @@ const older = (pages: number[]) => {
 };
 const spans: Record<Span, Recording> = { november: older([4, 3]), december: older([2, 1]), week: new Recording(snap) };
 
+/** Hourly candles from before 10 November. Each becomes four quarter-hour ones along its open, extremes and close, so the hourly closes stay exact. */
+function unseen() {
+  const past: Record<string, Candle[]> = {};
+  for (const p of tradable) {
+    const hours = [4, 3, 2, 1].flatMap((page) => { const f = `data/holdout/${p.mint}.${page}.json`; return existsSync(f) ? read<Candle[]>(f) : []; });
+    if (!hours.length) continue;
+    past[p.mint] = hours.flatMap((h) => {
+      const path = h.c >= h.o ? [h.o, h.l, h.h, h.c] : [h.o, h.h, h.l, h.c];
+      const at = (x: number) => { const k = Math.min(2, Math.floor(x)); return path[k] + (path[k + 1] - path[k]) * (x - k); };
+      return [0, 1, 2, 3].map((i) => {
+        const seen = [at(i * 0.75), at((i + 1) * 0.75), ...[1, 2].filter((x) => x > i * 0.75 && x < (i + 1) * 0.75).map(at)];
+        return { t: h.t + i * 900_000, o: seen[0], h: Math.max(...seen), l: Math.min(...seen), c: seen[1], v: h.v / 4 };
+      });
+    });
+  }
+  return new Recording(build(past[SOL_MINT].at(-1)!.t + 900_000, tradable, past, snap.depth, {}, 20_000));
+}
+
 /** Full figures of every run, for the independent check in checks/verify.py. */
 const runs: { hourly: number[]; pnl: number[]; quality: Quality }[] = [];
 const run = (rec: Recording, rules: Rules, limits: Limits): Outcome => {
   const { ret, hold, drawdown, trades, wins, costs, closed, curve, from, to } = backtest(rec, limits, rules);
-  const tally = (kind: "trend" | "range") => { const own = closed.filter((c) => c.strategy === kind); return { trades: own.length, pnl: own.reduce((a, c) => a + c.pnl, 0) }; };
+  const tally = (kind: Strategy) => { const own = closed.filter((c) => c.strategy === kind); return { trades: own.length, pnl: own.reduce((a, c) => a + c.pnl, 0) }; };
   const step = Math.max(1, Math.floor(curve.length / 200));
   const hourly = curve.slice(0, -1).map((c) => c.bot);
   const pnl = closed.map((c) => c.pnl);
   runs.push({ hourly, pnl, quality: quality(hourly, pnl) });
-  return { ret, hold, drawdown, trades, wins, costs, quality: quality(hourly, pnl), from, to, review: review(closed), strategies: { trend: tally("trend"), range: tally("range") }, luck: luck(closed), curve: curve.filter((_, i) => i % step === 0 || i === curve.length - 1).map((c) => ({ t: c.t, bot: Math.round(c.bot), hold: Math.round(c.hold) })) };
+  return { ret, hold, drawdown, trades, wins, costs, quality: quality(hourly, pnl), from, to, review: review(closed), strategies: { trend: tally("trend"), range: tally("range"), rebound: tally("rebound") }, luck: luck(closed), curve: curve.filter((_, i) => i % step === 0 || i === curve.length - 1).map((c) => ({ t: c.t, bot: Math.round(c.bot), hold: Math.round(c.hold) })) };
 };
 /** The rest after losses came last, so the older runs stay as they were. */
 const UNGUARDED = { ...RULES, guards: false };
@@ -45,7 +64,7 @@ const each = <T>(f: (rec: Recording) => T) => ({ november: f(spans.november), de
 const all = (rules: Rules, limits = SIX_LIMITS) => each((rec) => run(rec, rules, limits));
 const sideways = { ...SIX_LIMITS, sideways: true };
 const out: Experiment = {
-  made: Date.now(), pairs: spans.november.tracks.size, before: all(OLD_RULES), after: all(RULES, DEFAULT_LIMITS), bold: all(RULES, BOLD_LIMITS), unguarded: all(UNGUARDED, DEFAULT_LIMITS), six: all(UNGUARDED), sideways: all(UNGUARDED, sideways),
+  made: Date.now(), pairs: spans.november.tracks.size, before: all(OLD_RULES), after: all(RULES, DEFAULT_LIMITS), bold: all(RULES, BOLD_LIMITS), rebound: all(RULES, REBOUND_LIMITS), unseen: run(unseen(), RULES, REBOUND_LIMITS), unguarded: all(UNGUARDED, DEFAULT_LIMITS), six: all(UNGUARDED), sideways: all(UNGUARDED, sideways),
   single: Object.fromEntries(names.map((n) => [n, each((rec) => run(rec, { ...OLD_RULES, [n]: true }, sideways).ret)])) as Experiment["single"],
 };
 writeFileSync("public/experiment.json", JSON.stringify(out));
@@ -58,9 +77,10 @@ const candles = [...spans.week.tracks.values()].filter((x) => x.bars.length > 30
 writeFileSync("dist/verify.json", JSON.stringify({ runs, candles }));
 
 const pct = (x: number) => `${(x * 100).toFixed(2)}%`;
-for (const k of ["november", "december", "week"] as const) for (const w of ["before", "sideways", "six", "unguarded", "after", "bold"] as const) {
+for (const k of ["november", "december", "week"] as const) for (const w of ["before", "sideways", "six", "unguarded", "after", "bold", "rebound"] as const) {
   const r = out[w][k];
   console.log(k, w, pct(r.ret), "SOL", pct(r.hold), "drawdown", pct(r.drawdown), `${r.wins}/${r.trades}`, "costs", r.costs.toFixed(0), JSON.stringify(r.strategies), "luck", r.luck.join(), new Date(r.from).toISOString(), new Date(r.to).toISOString());
 }
+{ const r = out.unseen; console.log("unseen rebound", pct(r.ret), "SOL", pct(r.hold), "drawdown", pct(r.drawdown), `${r.wins}/${r.trades}`, "costs", r.costs.toFixed(0), "luck", r.luck.join(), new Date(r.from).toISOString(), new Date(r.to).toISOString()); }
 for (const n of names) console.log("only", n, pct(out.single[n].november), pct(out.single[n].december), pct(out.single[n].week));
 console.log(out.pairs, "pairs");

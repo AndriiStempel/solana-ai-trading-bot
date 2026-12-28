@@ -3,7 +3,7 @@ import type { Features, Regime } from "@/lib/terminal/signals";
 import type { Candle, Kind, Pair } from "@/lib/terminal/types";
 
 export const NOW = Date.UTC(2026, 11, 20, 12);
-export const features = (over: Partial<Features> = {}): Features => ({ close: 100, trend: 1, momentum: 0.2, breakout: 0.5, vwapGap: 1, rsi: 60, atr: 0.004, volume: 2, high: 101, low: 95, regime: "up", mean: 99, deviation: 1, score: 80, ...over });
+export const features = (over: Partial<Features> = {}): Features => ({ close: 100, trend: 1, momentum: 0.2, breakout: 0.5, vwapGap: 1, rsi: 60, atr: 0.004, volume: 2, high: 101, low: 95, regime: "up", mean: 99, deviation: 1, score: 80, drop: null, hour: true, ...over });
 
 export type Fake = { price: number; at?: number; liq?: number; block?: string | null; kind?: Kind; features?: Features | null; cost?: number };
 export const market = (prices: Record<string, Partial<Fake>>, now = NOW, regime: Regime | null = "up"): engine.Market => ({

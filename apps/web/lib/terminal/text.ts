@@ -1,4 +1,4 @@
-import type { CheckId, Decision, ExitReason, RiskCode } from "./engine";
+import type { CheckId, Decision, ExitReason, RiskCode, Style } from "./engine";
 import type { Verdict } from "./review";
 import type { ReasonCode, Regime } from "./signals";
 import type { Block, Kind } from "./types";
@@ -15,6 +15,7 @@ const BLOCK: Record<Block, Words> = {
   flagged: ["Токен позначено як підозрілий", "The token is flagged as suspicious"],
 };
 const REASON: Record<ReasonCode, Words> = {
+  sharp_fall: ["різке падіння за 4 години", "sharp fall over 4 hours"],
   range_low: ["нижній край бокового руху", "lower edge of a sideways range"],
   trend_up: ["тренд угору", "uptrend"], trend_down: ["тренд униз", "downtrend"], momentum_up: ["імпульс росте", "momentum rising"], breakout: ["пробій максимуму за 6 год", "breakout above the 6h high"],
   volume: ["об'єм вищий за звичний", "volume above usual"], above_vwap: ["ціна вища за VWAP", "price above VWAP"], hot: ["перегрів за RSI", "overheated by RSI"], flat: ["виразного сигналу немає", "no clear signal"],
@@ -70,3 +71,10 @@ const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 export const whyText = (t: T, d: Pick<Decision, "why" | "codes">) => d.why || `${cap(d.codes.map((c) => reasonText(t, c)).join(", "))}.`;
 /** The case against a purchase: Claude's own, or the figures that worry the rules. */
 export const whyNotText = (t: T, d: Pick<Decision, "whyNot" | "against">) => d.whyNot || `${cap(d.against.map((c) => riskText(t, c)).join(", "))}.`;
+
+export const STYLE: Record<Style, { name: Words; hint: Words }> = {
+  rebound: { name: ["Відскок", "Rebound"], hint: ["Купує ліквідні монети після різкого падіння і продає за добу. Угод мало.", "Buys liquid coins after a sharp fall and sells a day later. Few trades."] },
+  careful: { name: ["Обережний тренд", "Careful trend"], hint: ["Купує сильний ріст. На минулих тижнях частіше програвав.", "Buys strong rises. Lost more often than not on past weeks."] },
+  bold: { name: ["Сміливий тренд", "Bold trend"], hint: ["Угод найбільше. На минулих тижнях програв найбільше.", "The most trades. Lost the most on past weeks."] },
+};
+export const STYLES = ["rebound", "careful", "bold"] as const satisfies Style[];

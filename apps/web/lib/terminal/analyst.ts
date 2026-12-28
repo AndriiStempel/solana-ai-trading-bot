@@ -1,6 +1,6 @@
 import type { Limits, Proposal, RiskCode } from "./engine";
-import { RULES, type Rules } from "./rules";
-import { cheapInRange, reasons, type Features } from "./signals";
+import { REBOUND, RULES, type Rules } from "./rules";
+import { cheapInRange, fell, reasons, type Features } from "./signals";
 import type { Pair } from "./types";
 
 export type Candidate = { pair: Pair; f: Features; spreadPct: number; held: boolean };
@@ -8,11 +8,18 @@ export const CANDIDATES = 8;
 /** Score from which the rules buy, and the same in the bold style. */
 export const ENTRY_SCORE = 72;
 export const BOLD_SCORE = 62;
-export const buyScore = ({ bold }: Pick<Limits, "bold">) => (bold ? BOLD_SCORE : ENTRY_SCORE);
+export const buyScore = ({ style }: Pick<Limits, "style">) => (style === "bold" ? BOLD_SCORE : ENTRY_SCORE);
+/** The figures call for a purchase in this style. */
+export const calls = (f: Features, l: Pick<Limits, "style">) => (l.style === "rebound" ? fell(f) : f.score >= buyScore(l));
 
 /** Code narrows 200 pairs to a handful before any model is asked. */
-export function shortlist(all: Candidate[], { sideways, maxPositions }: Pick<Limits, "sideways" | "maxPositions">, rules: Rules = RULES): Candidate[] {
+export function shortlist(all: Candidate[], { sideways, maxPositions, style }: Pick<Limits, "sideways" | "maxPositions" | "style">, rules: Rules = RULES): Candidate[] {
   const held = all.filter((c) => c.held);
+  if (style === "rebound") {
+    /* A cost may still be a rough estimate here, so a pair that looks costly goes last instead of out. It is bought only once a quote says it is cheap. */
+    const costly = (c: Candidate) => Number(c.spreadPct > REBOUND.maxCostPct);
+    return [...held, ...all.filter((c) => !c.held && !c.pair.block && fell(c.f)).sort((a, b) => costly(a) - costly(b) || a.f.drop! - b.f.drop!).slice(0, CANDIDATES)];
+  }
   /* A cheap sideways pair has a low trend score by nature, so it is ranked by how far it fell. */
   const rank = (c: Candidate) => (sideways && rules.regime && cheapInRange(c.f) ? 60 - 10 * c.f.deviation : c.f.score);
   const fresh = all.filter((c) => !c.held && !c.pair.block && rank(c) >= 62).sort((a, b) => rank(b) - rank(a));
@@ -38,9 +45,15 @@ export function objections(c: Candidate): RiskCode[] {
 }
 
 /** Rule-based proposals. They trade when no Claude key is set, and in the backtest. */
-export function ruleProposals(list: Candidate[], equity: number, { maxTradeUsd, sideways, bold }: Pick<Limits, "maxTradeUsd" | "sideways" | "bold">, rules: Rules = RULES): Proposal[] {
+export function ruleProposals(list: Candidate[], equity: number, { maxTradeUsd, sideways, style }: Pick<Limits, "maxTradeUsd" | "sideways" | "style">, rules: Rules = RULES): Proposal[] {
   return list.map((c) => {
     const { pair, f, held } = c;
+    if (style === "rebound") {
+      return {
+        mint: pair.mint, action: !held && fell(f) && f.hour && c.spreadPct <= REBOUND.maxCostPct ? "buy" : "hold", strategy: "rebound", entry: pair.price, stop: pair.price * (1 - REBOUND.stop), take: pair.price * (1 + REBOUND.take),
+        sizeUsd: maxTradeUsd, confidence: 0.6, codes: reasons(f), against: objections(c),
+      };
+    }
     if (sideways && rules.regime && cheapInRange(f)) {
       const gain = f.mean / pair.price - 1;
       return {
@@ -49,7 +62,7 @@ export function ruleProposals(list: Candidate[], equity: number, { maxTradeUsd, 
       };
     }
     const risk = stopDistance(f);
-    const buy = !held && f.score >= buyScore({ bold }) && f.rsi < 76;
+    const buy = !held && f.score >= buyScore({ style }) && f.rsi < 76;
     return {
       mint: pair.mint,
       action: buy ? "buy" : "hold",

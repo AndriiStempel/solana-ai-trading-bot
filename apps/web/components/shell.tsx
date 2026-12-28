@@ -8,7 +8,7 @@ import type { View } from "@/lib/client/backend";
 import { BrowserBackend } from "@/lib/client/market";
 import { ReplayBackend, SPEEDS } from "@/lib/client/replay";
 import { dateTime, num, short, usd } from "@/lib/format";
-import { phaseText } from "@/lib/terminal/text";
+import { STYLE, phaseText } from "@/lib/terminal/text";
 import { useStore, type PhoneTab } from "./providers";
 import { StartWindow } from "./start";
 import { Dialogs, vaultValue } from "./tx-dialogs";
@@ -72,7 +72,7 @@ function Strip({ view }: { view: View }) {
   return (
     <div className="no-bar flex h-10 items-center gap-3 overflow-x-auto whitespace-nowrap border-b border-line px-4 text-[15px] text-soft">
       <span><b className="text-gain">{t("Наживо", "Live")}</b> {t("реальні ціни, віртуальні гроші", "real prices, virtual money")}</span>
-      <span>{view.analyst !== "rules" ? t("Рішення:", "Decisions:") + (view.analyst === "grok" ? " Grok" : " Claude") : here ? `${t("Рішення: правила, без AI-моделі", "Decisions: rules, no AI model")}. ${t("Стиль:", "Style:")} ${view.state.limits.bold ? t("сміливий", "bold") : t("обережний", "careful")}. ${t("Працює, поки сторінку відкрито", "Works while this page is open")}` : t("Рішення: правила, ключ AI не задано", "Decisions: rules, no AI key set")}</span>
+      <span>{view.analyst !== "rules" ? t("Рішення:", "Decisions:") + (view.analyst === "grok" ? " Grok" : " Claude") : here ? `${t("Рішення: правила, без AI-моделі", "Decisions: rules, no AI model")}. ${t("Стиль:", "Style:")} ${t(...STYLE[view.state.limits.style].name)}. ${t("Працює, поки сторінку відкрито", "Works while this page is open")}` : t("Рішення: правила, ключ AI не задано", "Decisions: rules, no AI key set")}</span>
       {view.pending > 0 && <span className="num">{t(`Готово пар: ${tradable - view.pending} з ${tradable}, решта завантажується`, `Pairs ready: ${tradable - view.pending} of ${tradable}, the rest are loading`)}</span>}
       {bad && <span className="font-semibold text-warn">{bad}</span>}
     </div>

@@ -33,10 +33,11 @@ async function play(context: BrowserContext, w: World) {
   });
 }
 const history = (now: number) => (m: string) => rec.tracks.get(m)?.bars.filter((b) => b.t + BAR <= now) ?? [];
-async function begin(page: Page, sum?: string) {
+async function begin(page: Page, sum?: string, style?: string) {
   const box = page.getByRole("dialog", { name: "З якої суми почнемо?" });
   await expect(box).toBeVisible();
   if (sum) await box.getByLabel("Стартова сума").fill(sum);
+  if (style) await box.getByRole("button", { name: style }).click();
   await box.getByRole("button", { name: /Запустити бота з/ }).click();
   await expect(box).toBeHidden();
 }
@@ -59,7 +60,7 @@ test("наживо: рахунок починається зараз, бот с�
   await box.getByLabel("Вибрати суму").press("End");
   await expect(box.getByText("Зоря")).toBeVisible();
   expect(await page.evaluate(() => localStorage.getItem("tradbot-now-v1") && JSON.parse(localStorage.getItem("tradbot-now-v1")!).state.vault)).toBeNull();
-  await begin(page, "8000");
+  await begin(page, "8000", "Обережний тренд");
   await expect(page.getByText("Наживо", { exact: true })).toBeVisible();
   await expect(page.getByText("Запис реального ринку")).toHaveCount(0);
   /* Quotes never answer here, so up to two decisions wait their full 10 s. */
@@ -160,4 +161,30 @@ test("нові монети: окремий рахунок купує лише �
   await lab.getByRole("button", { name: "Продати" }).click();
   await lab.getByRole("button", { name: "Закриті 1" }).click();
   await expect(lab.getByRole("listitem")).toContainText("вручну");
+});
+
+/* The first moment of the recording at which the rebound rule buys. */
+let R = 0;
+let fallen = "";
+for (let t = rec.start; t < rec.end && !R; t += 4 * BAR) {
+  const now = Math.ceil(t / (4 * BAR)) * 4 * BAR;
+  const hit = [...rec.tracks.values()].find((x) => !x.pair.block && x.pair.mint !== SOL_MINT && (rec.feature(x, now)?.drop ?? 0) <= -3);
+  if (hit) [R, fallen] = [now, hit.pair.mint];
+}
+test("наживо: типовий стиль сам купує після різкого падіння", async ({ page, context }) => {
+  test.skip(!R, "no such fall in the recording");
+  await page.addInitScript(() => localStorage.setItem("tradbot-prefs-v3", '{"source":"live"}'));
+  await page.clock.install({ time: R + MIN });
+  await play(context, { now: R, bars: history(R), price: (m) => rec.quotePrice(m, R) });
+  /* Each trade costs 0.1% here; without a quote the pool would look too costly to buy. */
+  await context.route("https://api.jup.ag/swap/**", (r) => {
+    const q = new URL(r.request().url()).searchParams;
+    const [from, to] = [rec.tracks.get(q.get("inputMint")!), rec.tracks.get(q.get("outputMint")!)];
+    const amount = Number(q.get("amount"));
+    const out = to ? (amount / 1e6 / (rec.quotePrice(to.pair.mint, R)! * 1.001)) * 10 ** to.pair.decimals : (amount / 10 ** from!.pair.decimals) * rec.quotePrice(from!.pair.mint, R)! * 0.999 * 1e6;
+    return r.fulfill({ json: { outAmount: String(Math.round(out)) } });
+  });
+  await page.goto("/overview");
+  await begin(page, "8000");
+  await expect.poll(async () => (await saved(page)).positions.find((p) => p.mint === fallen)?.strategy, { timeout: 40_000 }).toBe("rebound");
 });

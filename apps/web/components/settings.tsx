@@ -4,7 +4,8 @@ import { useState } from "react";
 import { num, parseAmount } from "@/lib/format";
 import { BrowserBackend } from "@/lib/client/market";
 import { ReplayBackend } from "@/lib/client/replay";
-import { DEFAULT_LIMITS, LIMIT_RANGE, styled, type Limits, type NumericLimit } from "@/lib/terminal/engine";
+import { LIMIT_RANGE, PRESET, styled, type Limits, type NumericLimit, type Style } from "@/lib/terminal/engine";
+import { STYLE, STYLES } from "@/lib/terminal/text";
 import { useStore } from "./providers";
 import { Button, cx, Page, Switch, Tabs } from "./ui";
 
@@ -17,17 +18,27 @@ export function Settings() {
   ];
   const [text, setText] = useState(() => Object.fromEntries(fields.map(([k]) => [k, String(limits[k]).replace(".", lang === "uk" ? "," : ".")])) as Record<NumericLimit, string>);
   const [sideways, setSideways] = useState(limits.sideways);
-  const [bold, setBold] = useState(limits.bold);
+  const [style, setStyle] = useState(limits.style);
   const [erase, setErase] = useState(false);
-  const style = (on: boolean) => { setBold(on); setText((x) => ({ ...x, maxTradesPerDay: String(styled({ ...limits, maxTradesPerDay: Number(x.maxTradesPerDay) }, on).maxTradesPerDay) })); };
+  const shown = (l: Limits) => Object.fromEntries(fields.map(([k]) => [k, String(l[k]).replace(".", lang === "uk" ? "," : ".")])) as Record<NumericLimit, string>;
+  /* Limits the person has changed stay as they are. */
+  const choose = (to: Style) => {
+    const now = { ...limits, ...Object.fromEntries(fields.map(([k]) => [k, read(k) ?? limits[k]])), style };
+    setStyle(to);
+    setText(shown(styled(now, to)));
+  };
   const read = (k: NumericLimit) => { const n = parseAmount(text[k]); return n !== null && n >= LIMIT_RANGE[k][0] && n <= LIMIT_RANGE[k][1] && (!["maxPositions", "lossStreak", "maxPerKind", "maxTradesPerDay"].includes(k) || Number.isInteger(n)) ? n : null; };
   const ok = fields.every(([k]) => read(k) !== null);
-  const save = async () => { if (ok && (await act({ type: "limits", limits: { ...Object.fromEntries(fields.map(([k]) => [k, read(k)])), sideways, bold } as Limits }))) say("plain", t("Ліміти збережено.", "Limits saved.")); };
+  const save = async () => { if (ok && (await act({ type: "limits", limits: { ...Object.fromEntries(fields.map(([k]) => [k, read(k)])), sideways, style } as Limits }))) say("plain", t("Ліміти збережено.", "Limits saved.")); };
   const h2 = "m-0 mb-3 text-lg";
   return (
     <Page title={t("Налаштування", "Settings")}>
       <div className="grid gap-x-16 gap-y-10 lg:grid-cols-[minmax(0,1.3fr)_minmax(0,1fr)]">
         <form onSubmit={(e) => (e.preventDefault(), void save())}>
+          <h2 className={h2}>{t("Стиль торгівлі", "Trading style")}</h2>
+          <div role="group" aria-label={t("Стиль торгівлі", "Trading style")} className="mb-8 grid gap-2">
+            {STYLES.map((k) => <button key={k} type="button" aria-pressed={style === k} onClick={() => choose(k)} className={cx("rounded-md border px-3 py-2 text-left", style === k ? "border-violet bg-violet-deep text-ink" : "border-line text-soft hover:text-ink")}><b className="block">{t(...STYLE[k].name)}</b><span className="text-[15px]">{t(...STYLE[k].hint)}</span></button>)}
+          </div>
           <h2 className={h2}>{t("Ліміти ризику", "Risk limits")}</h2>
           <p className="mt-0 text-soft">{t("Їх перевіряє код перед кожною купівлею. Продаж і вивід вони не блокують.", "Code checks them before every purchase. They never block a sale or a withdrawal.")}</p>
           <div className="divide-y divide-line border-y border-line">
@@ -40,10 +51,9 @@ export function Settings() {
                 </div>
               );
             })}
-            <Switch checked={bold} onChange={style} label={t("Сміливий стиль", "Bold style")} hint={t("Купує за слабшими сигналами, навіть коли падає SOL, і не відпочиває після збитків. Розмір угоди й стопи ті самі. На минулих тижнях програв більше за обережний, цифри на сторінці «Перевірка».", "Buys on weaker signals, even while SOL falls, and does not rest after losses. Trade size and stops stay the same. On past weeks it lost more than the careful style; see the Backtest page.")} />
             <Switch checked={sideways} onChange={setSideways} label={t("Угоди в русі вбік", "Sideways trades")} hint={t("Купувати біля нижнього краю, коли ринок стоїть. Самі угоди були збиткові, але загальний результат від них то кращав, то гіршав.", "Buy near the lower edge while the market goes nowhere. The trades themselves lost money, yet the overall result was sometimes better and sometimes worse with them.")} />
           </div>
-          <div className="mt-4 flex gap-3"><Button type="submit" disabled={!ok}>{t("Зберегти", "Save")}</Button><Button look="quiet" onClick={() => (setSideways(DEFAULT_LIMITS.sideways), setBold(false), setText(Object.fromEntries(fields.map(([k]) => [k, String(DEFAULT_LIMITS[k]).replace(".", lang === "uk" ? "," : ".")])) as Record<NumericLimit, string>))}>{t("Типові значення", "Defaults")}</Button></div>
+          <div className="mt-4 flex gap-3"><Button type="submit" disabled={!ok}>{t("Зберегти", "Save")}</Button><Button look="quiet" onClick={() => (setSideways(false), setText(shown(PRESET[style])))}>{t("Типові значення", "Defaults")}</Button></div>
         </form>
         <div className="grid content-start gap-10">
           <section><h2 className={h2}>{t("Мова", "Language")}</h2><Tabs label={t("Мова", "Language")} value={lang} onChange={setLang} items={[["uk", "Українська"], ["en", "English"]]} /></section>

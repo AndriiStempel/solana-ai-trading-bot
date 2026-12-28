@@ -110,8 +110,8 @@ export class BrowserBackend implements Backend {
       const v = JSON.parse(localStorage.getItem(KEY) ?? "null") as Saved | null;
       if (!v) return null;
       let state = engine.restore(v.state);
-      /* Accounts from before the choice of style get the bold one, as the owner asked. The style is named on screen and can be changed. */
-      if (state && v.state.limits?.bold === undefined) state = { ...state, limits: engine.styled(state.limits, true) };
+      /* Accounts from before the choice of style get the rebound one: the other two lost clearly more in tests. The style is named on screen and can be changed. */
+      if (state && v.state.limits?.style === undefined) state = { ...state, limits: engine.styled(state.limits, "rebound") };
       return state && Number.isFinite(v.seen) ? { state, seen: Math.min(v.seen, Date.now()) } : null;
     } catch {
       return null;
@@ -131,7 +131,7 @@ export class BrowserBackend implements Backend {
     if (this.gone) return;
     try {
       const ready = this.feed.pairs.filter((p) => !p.block && !this.feed.needsHistory(p.mint));
-      if (ready.length) localStorage.setItem(BARS, JSON.stringify(Object.fromEntries(ready.map((p) => [p.mint, pack(this.feed.tracks.get(p.mint)!.bars.slice(-300))]))));
+      if (ready.length) localStorage.setItem(BARS, JSON.stringify(Object.fromEntries(ready.map((p) => [p.mint, pack(this.feed.tracks.get(p.mint)!.bars.slice(-420))]))));
     } catch {
       /* Without room for candles they are loaded again next time. */
     }
@@ -262,12 +262,13 @@ export class BrowserBackend implements Backend {
     try {
       const { limits } = this.state;
       const pick = () => this.feed.candidates(this.state).filter((c) => !only || only.has(c.pair.mint));
-      const wanted = ruleProposals(pick(), 0, limits).filter((p) => p.action === "buy").slice(0, 4);
-      /* Quotes that do not come in time are replaced by an estimate from the pool's liquidity. */
+      /* The rebound rule needs the real cost to decide, so it asks before proposing anything. */
+      const wanted = (limits.style === "rebound" ? pick().filter((c) => !c.held && c.f.hour).map((c) => c.pair) : ruleProposals(pick(), 0, limits).filter((p) => p.action === "buy")).slice(0, 4);
+      /* Quotes that do not come in time are replaced by an estimate from the pool's liquidity. A rebound trade lasts a day, so it can wait longer for them. */
       const quotes = (async () => {
         for (const p of wanted) await this.feed.depthOf(p.mint, 10 * 60_000).catch(() => null);
       })();
-      await Promise.race([quotes, new Promise((r) => setTimeout(r, 10_000))]);
+      await Promise.race([quotes, new Promise((r) => setTimeout(r, limits.style === "rebound" ? 45_000 : 10_000))]);
       const m = this.feed.market();
       this.commit(engine.runCycle(this.state, cycle, "rules", ruleProposals(pick(), engine.equity(this.state, m), this.state.limits), m));
     } finally {
@@ -300,10 +301,10 @@ export class BrowserBackend implements Backend {
   }
 
   /** Opens the visitor's account at the current price. Its history begins at this moment. */
-  begin(amount: number, bold = true) {
+  begin(amount: number, style: engine.Style = "rebound") {
     if (this.gone || this.state.vault || !this.priced() || !(amount >= START_RANGE[0] && amount <= START_RANGE[1])) throw new Error("not ready");
     const m = this.feed.market();
-    this.commit({ ...engine.deposit({ ...engine.emptyState(), limits: engine.styled(this.state.limits, bold) }, "USDC", amount, m), running: true, lastCycle: Math.floor(m.now / BAR) });
+    this.commit({ ...engine.deposit({ ...engine.emptyState(), limits: engine.styled(this.state.limits, style) }, "USDC", amount, m), running: true, lastCycle: Math.floor(m.now / BAR) });
     this.look();
   }
 

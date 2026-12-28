@@ -10,6 +10,11 @@ import type { Block, Kind } from "./types";
 const HOUR = 3_600_000;
 const DAY = 24 * HOUR;
 
+/**
+ * rebound: buys liquid coins after a sharp fall and sells a day later.
+ * careful: follows strong trends. bold: the same on weaker signals and also while SOL falls, without the rest after losses.
+ */
+export type Style = "rebound" | "careful" | "bold";
 export type Limits = {
   maxTradeUsd: number;
   maxPositions: number;
@@ -28,25 +33,27 @@ export type Limits = {
   maxTradesPerDay: number;
   /** Also buy the lower edge of a sideways market. Off by default: these trades lost money in every test, though the total was not always better without them. */
   sideways: boolean;
-  /** Buys on weaker signals and also while SOL falls, without the rest after losses. Trade size, stops and the total risk stay the same. */
-  bold: boolean;
+  style: Style;
 };
-export type NumericLimit = Exclude<keyof Limits, "sideways" | "bold">;
+export type NumericLimit = Exclude<keyof Limits, "sideways" | "style">;
 /** The limits every test up to 28 December 2026 ran with. */
-export const SIX_LIMITS: Limits = { maxTradeUsd: 1_000, maxPositions: 6, maxDailyLossUsd: 300, maxSlippagePct: 0.6, minLiquidityUsd: 100_000, maxHoldHours: 24, lossStreak: 4, riskPct: 1, maxOpenRiskPct: 5, maxPerKind: 3, maxTradesPerDay: 8, sideways: false, bold: false };
+export const SIX_LIMITS: Limits = { maxTradeUsd: 1_000, maxPositions: 6, maxDailyLossUsd: 300, maxSlippagePct: 0.6, minLiquidityUsd: 100_000, maxHoldHours: 24, lossStreak: 4, riskPct: 1, maxOpenRiskPct: 5, maxPerKind: 3, maxTradesPerDay: 8, sideways: false, style: "careful" };
 /** Three times the positions at about a third of the risk each, so the total that can be lost at the stops stays 5%. */
 export const DEFAULT_LIMITS: Limits = { ...SIX_LIMITS, maxPositions: 18, riskPct: 0.3, maxPerKind: 9, maxTradesPerDay: 24, lossStreak: 10 };
-/** What a new account starts with, at the owner's request: the bot opens trades more freely. */
-export const BOLD_LIMITS: Limits = { ...DEFAULT_LIMITS, bold: true, maxTradesPerDay: 48 };
-/** Switches the style. The daily number of trades follows it unless the person has set their own. */
-export function styled(l: Limits, bold: boolean): Limits {
-  const [from, to] = bold ? [DEFAULT_LIMITS, BOLD_LIMITS] : [BOLD_LIMITS, DEFAULT_LIMITS];
-  return { ...l, bold, maxTradesPerDay: l.maxTradesPerDay === from.maxTradesPerDay ? to.maxTradesPerDay : l.maxTradesPerDay };
+export const BOLD_LIMITS: Limits = { ...DEFAULT_LIMITS, style: "bold", maxTradesPerDay: 48 };
+/** What a new account starts with. Few trades of about a tenth of the account each; the total risk stays 5%. */
+export const REBOUND_LIMITS: Limits = { ...DEFAULT_LIMITS, style: "rebound", maxPositions: 5, maxPerKind: 5, riskPct: 1 };
+export const PRESET: Record<Style, Limits> = { rebound: REBOUND_LIMITS, careful: DEFAULT_LIMITS, bold: BOLD_LIMITS };
+/** Switches the style. Limits the person has set themselves stay; the others follow the style. */
+export function styled(l: Limits, style: Style): Limits {
+  const [from, to] = [PRESET[l.style], PRESET[style]];
+  const own = Object.fromEntries((Object.keys(LIMIT_RANGE) as NumericLimit[]).map((k) => [k, l[k] === from[k] ? to[k] : l[k]]));
+  return { ...l, ...own, style };
 }
 export const LIMIT_RANGE: Record<NumericLimit, [number, number]> = {
   maxTradeUsd: [10, 5_000], maxPositions: [1, 30], maxDailyLossUsd: [5, 5_000], maxSlippagePct: [0.1, 3], minLiquidityUsd: [20_000, 5_000_000], maxHoldHours: [1, 168], lossStreak: [2, 10], riskPct: [0.1, 3], maxOpenRiskPct: [0.5, 5], maxPerKind: [1, 30], maxTradesPerDay: [1, 50],
 };
-export const validLimits = (l: Limits) => typeof l.sideways === "boolean" && typeof l.bold === "boolean" && (Object.keys(LIMIT_RANGE) as NumericLimit[]).every((k) => Number.isFinite(l[k]) && l[k] >= LIMIT_RANGE[k][0] && l[k] <= LIMIT_RANGE[k][1]);
+export const validLimits = (l: Limits) => typeof l.sideways === "boolean" && l.style in PRESET && (Object.keys(LIMIT_RANGE) as NumericLimit[]).every((k) => Number.isFinite(l[k]) && l[k] >= LIMIT_RANGE[k][0] && l[k] <= LIMIT_RANGE[k][1]);
 
 export const PAUSE_MS = 6 * HOUR;
 /** A pair just closed is left alone for a while, so one choppy chart cannot eat the account. */
@@ -55,7 +62,7 @@ export const MIN_CONFIDENCE = 0.55;
 export const MIN_REWARD_RISK = 1.2;
 export const STALE_MS = 120_000;
 
-export type Strategy = "trend" | "range";
+export type Strategy = "trend" | "range" | "rebound";
 /** Facts that argue against a purchase. */
 export type RiskCode = "falling" | "late" | "quiet" | "ceiling" | "costly" | "shallow" | "overrun" | "herd" | "ordinary";
 
@@ -120,11 +127,14 @@ export const emptyState = (): State => ({
 /** Reads a saved account. Version 3 lacked the newer limits and the figures used to review trades. */
 export function restore(raw: unknown): State | null {
   const s = raw as State & { version: number };
-  if (s?.version === 4) return { ...s, limits: { ...DEFAULT_LIMITS, ...s.limits } };
+  /* For a few hours the style was a switch called bold. */
+  const { bold, ...limits } = (s?.limits ?? {}) as Partial<Limits> & { bold?: boolean };
+  const full: Limits = { ...DEFAULT_LIMITS, style: bold ? "bold" : "careful", ...limits };
+  if (s?.version === 4) return { ...s, limits: full };
   if (s?.version !== 3) return null;
   const more = <P extends Position>(p: P): P => ({ ...p, strategy: "trend", kind: "other", quoted: p.entry, sol: 0 });
   return {
-    ...s, version: 4, limits: { ...DEFAULT_LIMITS, ...s.limits }, positions: s.positions.map(more), closed: s.closed.map((c) => ({ ...more(c), exitQuoted: c.exit, solExit: 0, highAfter: c.exit })),
+    ...s, version: 4, limits: full, positions: s.positions.map(more), closed: s.closed.map((c) => ({ ...more(c), exitQuoted: c.exit, solExit: 0, highAfter: c.exit })),
     decisions: s.decisions.map((d) => ({ ...d, strategy: "trend" as const, against: [], worstUsd: 0 })),
   };
 }
@@ -262,7 +272,7 @@ export function manage(s0: State, m: Market): State {
     if (!q || m.now - q.at > STALE_MS) continue;
     const peak = Math.max(p.peak, q.price);
     /* Once the trade is one risk unit ahead, the stop follows the peak at that distance. */
-    const trailing = peak >= p.entry + p.risk;
+    const trailing = p.strategy !== "rebound" && peak >= p.entry + p.risk;
     const stop = trailing ? Math.max(p.stop, peak - p.risk) : p.stop;
     const reason: ExitReason | null =
       q.price <= stop ? (stop > p.stop || p.stop > p.entry - p.risk + 1e-12 ? "trail" : "stop")
@@ -315,10 +325,10 @@ export function check(s: State, p: Proposal, m: Market, rules: Rules = RULES): C
     { id: "reentry", ok: !last || m.now - last.closedAt >= REENTRY_MS },
     ...(rules.sizing ? [{ id: "openrisk" as const, ok: !!q && openRisk(s) + worst(p, q) <= (equity(s, m) * s.limits.maxOpenRiskPct) / 100 + 1 }] : []),
     ...(rules.edge ? [{ id: "edge" as const, ok: !!q && reward >= MIN_EDGE * roundTrip(q, p.sizeUsd) }] : []),
-    ...(rules.regime ? [{ id: "regime" as const, ok: s.limits.bold && p.strategy === "trend" ? !!q?.features && q.features.regime !== "down" : (p.strategy === "trend" ? q?.features?.regime === "up" : s.limits.sideways && q?.features?.regime === "range") && m.regime !== "down" }] : []),
+    ...(rules.regime ? [{ id: "regime" as const, ok: p.strategy === "rebound" ? s.limits.style === "rebound" : s.limits.style === "bold" && p.strategy === "trend" ? !!q?.features && q.features.regime !== "down" : (p.strategy === "trend" ? q?.features?.regime === "up" : s.limits.sideways && q?.features?.regime === "range") && m.regime !== "down" }] : []),
     ...(rules.groups ? [{ id: "kind" as const, ok: s.positions.filter((x) => x.kind === q?.kind).length < s.limits.maxPerKind }] : []),
     ...(rules.pace ? [{ id: "pace" as const, ok: [...s.positions, ...s.closed].filter((x) => today(x.openedAt, m.now)).length < s.limits.maxTradesPerDay }] : []),
-    ...(rules.guards && !s.limits.bold ? [{ id: "drawdown" as const, ok: drawdown(s, m) < DRAWDOWN.share }, { id: "loser" as const, ok: !resting(s, p.mint, m.now) }] : []),
+    ...(rules.guards && s.limits.style !== "bold" && p.strategy !== "rebound" ? [{ id: "drawdown" as const, ok: drawdown(s, m) < DRAWDOWN.share }, { id: "loser" as const, ok: !resting(s, p.mint, m.now) }] : []),
   ];
 }
 
@@ -329,7 +339,8 @@ export function runCycle(s0: State, cycle: number, by: Author, proposals: Propos
   for (const p of s.positions) {
     const f = m.quote(p.mint)?.features;
     /* A sideways trade is bought low on purpose, so only a turn into a falling trend breaks its idea. */
-    if (f && (p.strategy === "range" ? f.regime === "down" : f.score < 34)) s = closePosition(s, p.id, m, "signal");
+    /* A rebound is bought in the fall, so a weak trend says nothing against it. */
+    if (f && p.strategy !== "rebound" && (p.strategy === "range" ? f.regime === "down" : f.score < 34)) s = closePosition(s, p.id, m, "signal");
   }
   proposals.forEach((raw, i) => {
     const q = m.quote(raw.mint);

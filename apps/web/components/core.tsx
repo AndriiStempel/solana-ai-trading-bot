@@ -2,7 +2,7 @@
 
 import { useReducedMotion } from "framer-motion";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { buyScore } from "@/lib/terminal/analyst";
+import { buyScore, calls } from "@/lib/terminal/analyst";
 import type { View } from "@/lib/client/backend";
 import { signedPct } from "@/lib/format";
 import { kindText, phaseText } from "@/lib/terminal/text";
@@ -31,7 +31,7 @@ const hash = (s: string) => {
   for (let i = 0; i < s.length; i++) h = Math.imul(h ^ s.charCodeAt(i), 16777619);
   return (h >>> 0) / 2 ** 32;
 };
-const strong = (r: Row, from: number) => !r.block && (r.score ?? 0) >= from;
+const strong = (r: Row, v: View | null) => !r.block && !!r.f && !!v && calls(r.f, v.state.limits);
 
 /** Where each of the 200 pairs sits in a scene. Every dot is a real pair, never decoration. */
 function goals(scene: Scene, rows: Row[], view: View, w: number, h: number, time: number): Goal[] {
@@ -160,7 +160,7 @@ export function Core({ radar = false, onPick, className }: { radar?: boolean; on
       const to = goals(scene, rows, v, w, h, time);
       const pull = still ? 1 : 1 - Math.exp(-Math.min(0.1, (ms - last) / 1000) * 4.2);
       last = ms;
-      const from = buyScore(live.current?.state.limits ?? { bold: false });
+      const from = buyScore(live.current?.state.limits ?? { style: "careful" });
       const rings = [from, ...RINGS];
       g.clearRect(0, 0, w, h);
       g.font = `600 ${scene === "radar" ? 14 : 13}px "Fira Sans Condensed", sans-serif`;
@@ -214,7 +214,7 @@ export function Core({ radar = false, onPick, className }: { radar?: boolean; on
         g.beginPath();
         g.arc(d.x, d.y, Math.max(0.5, d.r), 0, TAU);
         g.fill();
-        if (scene === "radar" && strong(r, from)) {
+        if (scene === "radar" && strong(r, live.current)) {
           g.strokeStyle = PEACH;
           g.lineWidth = 2;
           g.beginPath();
@@ -275,7 +275,7 @@ export function Core({ radar = false, onPick, className }: { radar?: boolean; on
     }
     return best ? { row: best, x, y } : null;
   };
-  const count = useMemo(() => view?.rows.filter((r) => strong(r, buyScore(view.state.limits))).length ?? 0, [view]);
+  const count = useMemo(() => view?.rows.filter((r) => strong(r, view)).length ?? 0, [view]);
 
   return (
     <div ref={box} className={`relative overflow-hidden ${className ?? ""}`} onPointerMove={(e) => radar && setHover(find(e))} onPointerLeave={() => setHover(null)} onClick={(e) => { const hit = radar && find(e); if (hit) onPick?.(hit.row.mint); }} style={{ cursor: hover ? "pointer" : undefined }}>
