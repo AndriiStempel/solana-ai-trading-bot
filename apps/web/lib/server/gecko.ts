@@ -30,10 +30,10 @@ export async function fetchBusiestPool(mint: string): Promise<string | null> {
   return pools.sort((a, b) => b.vol - a.vol)[0]?.id ?? null;
 }
 
-export async function fetchCandles(pool: string, mint: string, interval: Interval, limit = 500): Promise<Candle[]> {
+export async function fetchCandles(pool: string, mint: string, interval: Interval, limit = 500, before?: number): Promise<Candle[]> {
   const [unit, aggregate] = PATH[interval];
   const r = await limiter.json<{ data: { attributes: { ohlcv_list: [number, number, number, number, number, number][] } } }>(
-    `${HOST}/pools/${pool}/ohlcv/${unit}?aggregate=${aggregate}&limit=${limit}&currency=usd&token=${mint}`,
+    `${HOST}/pools/${pool}/ohlcv/${unit}?aggregate=${aggregate}&limit=${limit}&currency=usd&token=${mint}${before ? `&before_timestamp=${Math.floor(before / 1000)}` : ""}`,
   );
   return clean(r.data.attributes.ohlcv_list.map(([t, o, h, l, c, v]) => ({ t: t * 1000, o, h, l, c, v })).sort((a, b) => a.t - b.t));
 }

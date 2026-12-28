@@ -11,9 +11,9 @@ const Answer = z.object({
       action: z.enum(["buy", "sell", "hold"]),
       stop_loss: z.number(),
       take_profit: z.number(),
-      size_usd: z.number(),
       confidence: z.number(),
       why: z.string(),
+      why_not: z.string(),
       invalidation: z.string(),
     }),
   ),
@@ -22,7 +22,7 @@ const Answer = z.object({
 export const claudeReady = () => !!process.env.ANTHROPIC_API_KEY;
 
 /** Asks Claude about the shortlist. Throws on any problem; the caller treats that as "hold". */
-export async function claudeProposals(list: Candidate[], account: { equity: number; cash: number; maxTradeUsd: number }): Promise<Proposal[]> {
+export async function claudeProposals(list: Candidate[], account: { equity: number; cash: number; maxTradeUsd: number; marketRegime: string }): Promise<Proposal[]> {
   const { system, user } = buildPrompt(list, account, "uk");
   const response = await new Anthropic().beta.messages.parse(
     {
@@ -37,5 +37,5 @@ export async function claudeProposals(list: Candidate[], account: { equity: numb
     { timeout: 120_000, maxRetries: 1 },
   );
   if (response.stop_reason !== "end_turn" || !response.parsed_output) throw new Error(`no usable answer: ${response.stop_reason}`);
-  return parseAnswer(response.parsed_output, list);
+  return parseAnswer(response.parsed_output, list, account.maxTradeUsd);
 }

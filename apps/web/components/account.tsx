@@ -4,7 +4,8 @@ import { num, signedPct, signedUsd, usd } from "@/lib/format";
 import { useStore } from "./providers";
 import { Positions } from "./lists";
 import { Equity } from "./terminal";
-import { solPrice, vaultValue } from "./tx-dialogs";
+import { stress } from "@/lib/terminal/review";
+import { solPrice, vaultValue, viewMarket } from "./tx-dialogs";
 import { Button, cx, Num, Page, Rows, tone } from "./ui";
 
 export function Account() {
@@ -14,6 +15,7 @@ export function Account() {
   const total = vaultValue(v);
   const gain = total - net;
   const sol = solPrice(v);
+  const crash = stress(v.state, viewMarket(v));
   const held = positions.reduce((a, p) => a + p.units * (v.rows.find((r) => r.mint === p.mint)?.price ?? p.entry), 0);
   const parts = vault ? ([["USDC", vault.USDC, "#a084ff"], ["SOL", vault.SOL * sol, "#4a90e0"], [t("Позиції", "Positions"), held, "#d97f4e"]] as const).filter(([, x]) => x > 0.005) : [];
   return (
@@ -41,6 +43,15 @@ export function Account() {
           </div>
         </section>
       </div>
+      {vault && total > 0.01 && (
+        <section className="mt-10">
+          <h2 className="m-0 mb-1 text-lg">{t("Якщо всі токени впадуть на 20% за день", "If every token falls 20% in a day")}</h2>
+          <div className="num grid gap-x-12 sm:grid-cols-2">
+            {([[t("Стопи встигли спрацювати", "Stops fired in time"), crash.stops], [t("Ціна перескочила стопи", "The price jumped over the stops"), crash.gap]] as const).map(([k, x]) => <p key={k} className="my-2"><span className="block text-soft">{k}</span><b className="text-xl">{usd(lang, x)}</b> <span className={cx("font-semibold", tone(x - total))}>{signedPct(lang, x / crash.before - 1)}</span></p>)}
+          </div>
+          <p className="m-0 max-w-[75ch] text-soft">{t("Другий випадок гірший: продаж відбувається вже після падіння, а вплив на ціну взято втричі більший за звичний.", "The second case is worse: the sale happens after the fall, with three times the usual price impact.")}</p>
+        </section>
+      )}
       {vault && <section className="mt-10"><h2 className="m-0 mb-2 text-lg">{t("Відкриті позиції", "Open positions")}</h2><div className="-mx-4 border-y border-line"><Positions view={v} /></div></section>}
     </Page>
   );

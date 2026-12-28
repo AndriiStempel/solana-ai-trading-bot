@@ -8,7 +8,7 @@ import type { Candle } from "../terminal/types";
 import { Recording, type Phase } from "../terminal/world";
 import { TF_MS, type Backend, type Tf, type View } from "./backend";
 
-const KEY = "tradbot-replay-v3";
+const KEY = "tradbot-replay-v4";
 const TICK = 500;
 export const SPEEDS = [15, 60, 300] as const;
 
@@ -50,7 +50,7 @@ export class ReplayBackend implements Backend {
   private load(): { now: number; state: engine.State } | null {
     try {
       const v = JSON.parse(localStorage.getItem(KEY) ?? "null");
-      return v?.id === this.rec.end && v.state?.version === 3 && v.now >= this.rec.start && v.now <= this.rec.end ? v : null;
+      return v?.id === this.rec.end && v.state?.version === 4 && v.now >= this.rec.start && v.now <= this.rec.end ? v : null;
     } catch {
       return null;
     }
@@ -123,8 +123,8 @@ export class ReplayBackend implements Backend {
     this.changed();
     try {
       const m = this.rec.market(this.now);
-      const { system, user } = buildPrompt(list, { equity: engine.equity(this.state, m), cash: this.state.vault?.USDC ?? 0, maxTradeUsd: this.state.limits.maxTradeUsd }, lang);
-      const answer = parseAnswer(await send(`${system}\n\nAnswer with JSON only, in this shape:\n${ANSWER_SHAPE}\n\nData:\n${user}`), list);
+      const { system, user } = buildPrompt(list, { equity: engine.equity(this.state, m), cash: this.state.vault?.USDC ?? 0, marketRegime: m.regime ?? "unknown" }, lang);
+      const answer = parseAnswer(await send(`${system}\n\nAnswer with JSON only, in this shape:\n${ANSWER_SHAPE}\n\nData:\n${user}`), list, this.state.limits.maxTradeUsd);
       /* A half step sits between two scheduled cycles, so the next one still runs. */
       const cycle = Math.max(this.state.lastCycle, Math.floor(this.now / BAR)) + 0.001;
       this.state = engine.runCycle(this.state, cycle, "claude", answer, m);

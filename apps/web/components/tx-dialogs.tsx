@@ -3,7 +3,8 @@
 import { Check, ExternalLink } from "lucide-react";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { num, parseAmount, short, usd } from "@/lib/format";
-import { equity } from "@/lib/terminal/engine";
+import { equity, type Market } from "@/lib/terminal/engine";
+import { impact } from "@/lib/terminal/fills";
 import type { Action } from "@/lib/terminal/actions";
 import type { View } from "@/lib/client/backend";
 import { onWallets, phantomLink, solanaWallets } from "@/lib/client/wallet";
@@ -16,10 +17,12 @@ type Draft = { title: string; rows: { label: string; value: ReactNode }[]; note:
 type Step = "form" | "review" | 0 | 1 | 2 | "done" | "failed";
 
 export const solPrice = (view: View) => view.rows.find((r) => r.mint === SOL_MINT)?.price ?? 0;
-export const vaultValue = (view: View) => {
-  const prices = new Map(view.rows.map((r) => [r.mint, r.price]));
-  return equity(view.state, { now: view.now, solPrice: solPrice(view), quote: (m) => ({ price: prices.get(m) ?? NaN }) as never });
+/** The market as the page knows it. Depth stays on the server, so impact is the estimate from liquidity. */
+export const viewMarket = (view: View): Market => {
+  const rows = new Map(view.rows.map((r) => [r.mint, r]));
+  return { now: view.now, solPrice: solPrice(view), regime: rows.get(SOL_MINT)?.f?.regime ?? null, quote: (m) => { const r = rows.get(m); return r ? { ...r, features: r.f, impact: (side, usd) => impact(null, side, usd, r.liq) } : null; } };
 };
+export const vaultValue = (view: View) => equity(view.state, viewMarket(view));
 
 function Amount({ sym, setSym, balance, text, setText, view }: { sym: Sym; setSym: (s: Sym) => void; balance: Record<Sym, number>; text: string; setText: (v: string) => void; view: View }) {
   const { t, lang } = useStore();

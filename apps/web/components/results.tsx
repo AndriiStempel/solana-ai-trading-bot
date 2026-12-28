@@ -1,43 +1,82 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { recording } from "@/lib/client/replay";
-import { dateTime, signedPct, usd } from "@/lib/format";
-import { DEFAULT_LIMITS } from "@/lib/terminal/engine";
-import { backtest, type Backtest } from "@/lib/terminal/world";
+import { day, signedPct, signedUsd, usd } from "@/lib/format";
+import type { Experiment, Outcome } from "@/lib/terminal/experiment";
+import { verdictText } from "@/lib/terminal/text";
+import type { Verdict } from "@/lib/terminal/review";
 import { TimeChart } from "./equity";
 import { useStore } from "./providers";
-import { Page, Rows, Skeleton, tone } from "./ui";
+import { cx, Page, Skeleton, Tabs, tone } from "./ui";
 
 export function Results() {
-  const { t, lang, snapshotUrl } = useStore();
-  const [b, setB] = useState<Backtest | null | "failed">(null);
+  const { t, lang, onlyReplay } = useStore();
+  const [x, setX] = useState<Experiment | null>(null);
+  const [failed, setFailed] = useState(false);
+  const [span, setSpan] = useState<"unseen" | "week">("unseen");
   useEffect(() => {
     let on = true;
-    recording(snapshotUrl).then((rec) => setTimeout(() => on && setB(backtest(rec, DEFAULT_LIMITS)), 30), () => on && setB("failed"));
+    fetch(onlyReplay ? "experiment.json" : "/experiment.json").then((r) => (r.ok ? r.json() : Promise.reject())).then((v) => on && setX(v as Experiment)).catch(() => on && setFailed(true));
     return () => void (on = false);
-  }, [snapshotUrl]);
-  if (b === "failed") return <Page title={t("Перевірка на історії", "Backtest")}><p>{t("Запис ринку не завантажився. Оновіть сторінку.", "The market recording did not load. Refresh the page.")}</p></Page>;
-  if (!b) return <Page title={t("Перевірка на історії", "Backtest")}><Skeleton className="h-80" /></Page>;
-  const better = b.ret > b.hold;
-  const days = Math.round((b.to - b.from) / 86_400_000);
-  const step = Math.max(1, Math.floor(b.curve.length / 400));
-  const curve = b.curve.filter((_, i) => i % step === 0 || i === b.curve.length - 1);
+  }, [onlyReplay]);
+  if (failed) return <Page title={t("Перевірка на історії", "Backtest")}><p>{t("Результати не завантажилися. Оновіть сторінку.", "The results did not load. Refresh the page.")}</p></Page>;
+  if (!x) return <Page title={t("Перевірка на історії", "Backtest")}><Skeleton className="h-80" /></Page>;
+
+  const [before, after] = [x.before[span], x.after[span]];
+  const { ret, hold } = x.after.unseen;
+  const title = ret > hold ? t("Бот випередив утримання SOL", "The bot beat holding SOL") : t("Бот відстав від утримання SOL", "The bot trailed holding SOL");
+  const dates = (o: Outcome) => `${day(lang, o.from)} – ${day(lang, o.to)}`;
+  const pct = (v: number) => <span className={tone(v)}>{signedPct(lang, v)}</span>;
+  const table = (head: string[], rows: React.ReactNode[][]) => (
+    <div className="overflow-x-auto"><table className="num w-full border-collapse text-left">
+      <thead className="text-mute"><tr>{head.map((h, i) => <th key={i} className={cx("py-2 pr-3 font-medium last:pr-0", i > 0 && "text-right")}>{h}</th>)}</tr></thead>
+      <tbody>{rows.map((r, k) => <tr key={k} className="border-t border-line">{r.map((c, i) => <td key={i} className={cx("py-2 pr-3 last:pr-0", i > 0 ? "text-right font-semibold" : "text-soft")}>{c}</td>)}</tr>)}</tbody>
+    </table></div>
+  );
+  const parts = (o: Outcome) => o.review.total;
+  const own = (o: Outcome, k: "trend" | "range") => (o.strategies[k].trades ? <><span className={tone(o.strategies[k].pnl)}>{signedUsd(lang, o.strategies[k].pnl)}</span> <span className="whitespace-nowrap font-normal text-mute">× {o.strategies[k].trades}</span></> : "–");
+  const lost: Verdict[] = ["market", "costs", "early", "pick"];
+  const names: [keyof Experiment["single"], string][] = [["sizing", t("Розмір від збитку", "Size from the loss")], ["edge", t("Рух перекриває витрати", "Move covers the costs")], ["regime", t("Режим ринку і дві стратегії", "Market regime, two strategies")], ["groups", t("Не більше 3 схожих токенів", "At most 3 similar tokens")], ["pace", t("Не більше 8 угод на день", "At most 8 trades a day")]];
+
   return (
-    <Page title={better ? t("Бот випередив утримання SOL", "The bot beat holding SOL") : t("Бот відстав від утримання SOL", "The bot trailed holding SOL")}>
-      <p className="mt-0 max-w-[70ch] text-lg text-soft">{t(`Ті самі правила, що торгують у терміналі, прогнано на реальних свічках за ${days} дн. Стартова сума ${usd(lang, b.start, 0)}, Claude у перевірці участі не брав.`, `The same rules that trade in the terminal, run over ${days} days of real candles. Starting with ${usd(lang, b.start, 0)}; Claude took no part in this test.`)}</p>
+    <Page title={title}>
+      <p className="mt-0 max-w-[72ch] text-lg text-soft">{t(`Нові правила зафіксовано до запуску, а потім прогнано на трьох тижнях, яких бот не бачив: ${dates(x.after.unseen)}. Тиждень запису показано окремо, бо на ньому помітили слабкі місця старих правил. Старт $10 000, Claude участі не брав.`, `The new rules were fixed first, then run on three weeks the bot had not seen: ${dates(x.after.unseen)}. The recorded week is shown separately, because that is where the old rules' weak spots were noticed. Start of $10,000; Claude took no part.`)}</p>
+      <Tabs className="border-b border-line" label={t("Період", "Period")} value={span} onChange={setSpan} items={[["unseen", t("Небачені три тижні", "Unseen three weeks")], ["week", t("Тиждень запису", "Recorded week")]]} />
       <div className="my-6 flex flex-wrap gap-x-14 gap-y-4">
-        {([[t("Бот за правилами", "Rule-based bot"), b.ret], [t("Просто тримати SOL", "Simply holding SOL"), b.hold]] as const).map(([k, v]) => <div key={k}><div className="text-soft">{k}</div><div className={`num display text-[clamp(34px,5vw,54px)] leading-tight ${tone(v)}`}>{signedPct(lang, v)}</div></div>)}
+        {([[t("Після змін", "After the changes"), after.ret], [t("До змін", "Before"), before.ret], [t("Просто тримати SOL", "Simply holding SOL"), after.hold]] as const).map(([k, v]) => <div key={k}><div className="text-soft">{k}</div><div className={cx("num display text-[clamp(30px,4.4vw,48px)] leading-tight", tone(v))}>{signedPct(lang, v)}</div></div>)}
       </div>
-      <TimeChart title={t("Перевірка на історії", "Backtest")} height={320} times={curve.map((p) => p.t)} lines={[{ name: t("Бот", "Bot"), color: "#d97f4e", values: curve.map((p) => p.bot) }, { name: t("Тримати SOL", "Hold SOL"), color: "#4a90e0", dash: true, values: curve.map((p) => p.hold) }]} />
-      <div className="mt-8 grid gap-x-14 gap-y-8 lg:grid-cols-2">
-        <section><h2 className="m-0 mb-2 text-lg">{t("Цифри", "Figures")}</h2><Rows rows={[{ label: t("Період", "Period"), value: `${dateTime(lang, b.from)} – ${dateTime(lang, b.to)}` }, { label: t("Угод", "Trades"), value: b.trades }, { label: t("З прибутком", "Winning"), value: `${b.wins} ${t("з", "of")} ${b.trades}` }, { label: t("Найбільша просадка", "Largest drawdown"), value: signedPct(lang, -b.drawdown) }, { label: t("Витрати на вхід", "Cost of entering"), value: usd(lang, b.costs) }]} /></section>
+      <TimeChart title={t("Вартість рахунку", "Account value")} height={320} times={after.curve.map((p) => p.t)} lines={[{ name: t("Після змін", "After"), color: "#d97f4e", values: after.curve.map((p) => p.bot) }, { name: t("До змін", "Before"), color: "#c4b8c2", values: before.curve.map((p) => p.bot) }, { name: t("Тримати SOL", "Hold SOL"), color: "#4a90e0", dash: true, values: after.curve.map((p) => p.hold) }]} />
+      <div className="mt-9 grid gap-x-14 gap-y-9 lg:grid-cols-2">
+        <section><h2 className="m-0 mb-2 text-lg">{t("До і після", "Before and after")}</h2>
+          {table(["", t("До", "Before"), t("Після", "After")], [
+            [t("Результат", "Result"), pct(before.ret), pct(after.ret)],
+            [t("Найбільша просадка", "Largest drawdown"), signedPct(lang, -before.drawdown), signedPct(lang, -after.drawdown)],
+            [t("Угод", "Trades"), before.trades, after.trades],
+            [t("З прибутком", "Winning"), `${before.wins} ${t("з", "of")} ${before.trades}`, `${after.wins} ${t("з", "of")} ${after.trades}`],
+            [t("Угоди за трендом", "Trend trades"), ...[before, after].map((o) => own(o, "trend"))],
+            [t("Угоди в русі вбік", "Sideways trades"), ...[before, after].map((o) => own(o, "range"))],
+            [t("Комісії та вплив на ціну", "Fees and price impact"), usd(lang, before.costs, 0), usd(lang, after.costs, 0)],
+          ])}
+        </section>
+        <section><h2 className="m-0 mb-2 text-lg">{t("Звідки взявся результат", "Where the result came from")}</h2>
+          {table(["", t("До", "Before"), t("Після", "After")], [
+            [t("Ринок: що дав би SOL за ті самі години", "Market: what SOL did in the same hours"), signedUsd(lang, parts(before).market), signedUsd(lang, parts(after).market)],
+            [t("Витрати на угоди", "Trading costs"), signedUsd(lang, parts(before).costs), signedUsd(lang, parts(after).costs)],
+            [t("Налаштування: вибір пари, входу й виходу", "Settings: choice of pair, entry and exit"), signedUsd(lang, parts(before).own), signedUsd(lang, parts(after).own)],
+            ...lost.map((v) => [`${t("Збиткових через:", "Losses due to:")} ${verdictText(t, v).toLowerCase()}`, before.review.count[v], after.review.count[v]]),
+          ])}
+        </section>
+        <section><h2 className="m-0 mb-2 text-lg">{t("Що дає кожна зміна окремо", "What each change does by itself")}</h2>
+          {table([t("Старі правила плюс", "Old rules plus"), t("Небачені", "Unseen"), t("Тиждень", "Week")], [[t("нічого", "nothing"), pct(x.before.unseen.ret), pct(x.before.week.ret)], ...names.map(([k, n]) => [n, pct(x.single[k].unseen), pct(x.single[k].week)]), [t("усе разом", "all of them"), pct(x.after.unseen.ret), pct(x.after.week.ret)]])}
+        </section>
         <section><h2 className="m-0 mb-2 text-lg">{t("Чому цьому не варто вірити на слово", "Why not to take this at face value")}</h2>
           <ul className="m-0 grid list-disc gap-2 pl-5 text-soft">
-            <li>{t(`${days} днів це замало. Інший тиждень може дати протилежний результат.`, `${days} days is too short. Another week could show the opposite.`)}</li>
-            <li>{t("Пари відібрано за сьогоднішнім об'ємом. Токени, що тим часом згасли, у список не потрапили, і це прикрашає результат.", "Pairs were chosen by today's volume. Tokens that faded in the meantime are missing, which flatters the result.")}</li>
+            <li>{t(`Результат після змін може бути везінням. Якби ті самі угоди випали в іншому наборі, підсумок був би від ${signedUsd(lang, after.luck[0])} до ${signedUsd(lang, after.luck[1])}.`, `The result after the changes could be luck. A different draw of the same trades would end between ${signedUsd(lang, after.luck[0])} and ${signedUsd(lang, after.luck[1])}.`)}</li>
+            <li>{t("Бот завжди тримає частину грошей у USDC. Тому в падінні він обходить SOL уже через це, а в рості відстає.", "The bot always keeps part of the money in USDC. That alone beats SOL in a fall and trails it in a rise.")}</li>
+            <li>{t("Чотири тижні це мало. Інший місяць може дати протилежний результат.", "Four weeks is short. Another month could show the opposite.")}</li>
+            <li>{t(`Взято ${x.pairs} пар, відібраних за сьогоднішнім об'ємом. Токени, що тим часом згасли, сюди не потрапили, і це прикрашає обидва результати.`, `The ${x.pairs} pairs were chosen by today's volume. Tokens that faded in the meantime are missing, which flatters both results.`)}</li>
             <li>{t("Глибину ринку знято один раз, у минулому вона була іншою. Рух усередині 15-хвилинної свічки відтворено приблизно.", "Market depth was captured once and was different in the past. Movement inside a 15-minute candle is approximated.")}</li>
-            <li>{t("Рішення приймаються лише за закритими свічками, майбутніх цін бот не бачить. Комісії та вплив на ціну враховано.", "Decisions use closed candles only, so the bot never sees future prices. Fees and price impact are included.")}</li>
+            <li>{t("Рішення приймаються лише за закритими свічками, майбутніх цін бот не бачить.", "Decisions use closed candles only, so the bot never sees future prices.")}</li>
           </ul>
         </section>
       </div>

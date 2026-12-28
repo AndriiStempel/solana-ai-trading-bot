@@ -1,6 +1,7 @@
 import { NETWORK_FEE_USD } from "./fills";
-import type { Features, ReasonCode } from "./signals";
-import type { Block } from "./types";
+import { MIN_EDGE, RULES, type Rules } from "./rules";
+import type { Features, ReasonCode, Regime } from "./signals";
+import type { Block, Kind } from "./types";
 
 /**
  * Paper account and trading rules. Pure functions: state in, state out. The browser replay, the
@@ -18,10 +19,17 @@ export type Limits = {
   maxHoldHours: number;
   /** Losing trades in a row that pause new entries. */
   lossStreak: number;
+  /** Share of the account one trade may lose at its stop, in percent, costs included. */
+  riskPct: number;
+  /** The same for all open trades together. */
+  maxOpenRiskPct: number;
+  /** Open positions of one kind, such as memecoins. */
+  maxPerKind: number;
+  maxTradesPerDay: number;
 };
-export const DEFAULT_LIMITS: Limits = { maxTradeUsd: 1_000, maxPositions: 6, maxDailyLossUsd: 300, maxSlippagePct: 0.6, minLiquidityUsd: 100_000, maxHoldHours: 24, lossStreak: 4 };
+export const DEFAULT_LIMITS: Limits = { maxTradeUsd: 1_000, maxPositions: 6, maxDailyLossUsd: 300, maxSlippagePct: 0.6, minLiquidityUsd: 100_000, maxHoldHours: 24, lossStreak: 4, riskPct: 1, maxOpenRiskPct: 5, maxPerKind: 3, maxTradesPerDay: 8 };
 export const LIMIT_RANGE: Record<keyof Limits, [number, number]> = {
-  maxTradeUsd: [10, 5_000], maxPositions: [1, 12], maxDailyLossUsd: [5, 5_000], maxSlippagePct: [0.1, 3], minLiquidityUsd: [20_000, 5_000_000], maxHoldHours: [1, 168], lossStreak: [2, 10],
+  maxTradeUsd: [10, 5_000], maxPositions: [1, 12], maxDailyLossUsd: [5, 5_000], maxSlippagePct: [0.1, 3], minLiquidityUsd: [20_000, 5_000_000], maxHoldHours: [1, 168], lossStreak: [2, 10], riskPct: [0.1, 3], maxOpenRiskPct: [0.5, 5], maxPerKind: [1, 12], maxTradesPerDay: [1, 50],
 };
 export const validLimits = (l: Limits) => (Object.keys(LIMIT_RANGE) as (keyof Limits)[]).every((k) => Number.isFinite(l[k]) && l[k] >= LIMIT_RANGE[k][0] && l[k] <= LIMIT_RANGE[k][1]);
 
@@ -32,30 +40,37 @@ export const MIN_CONFIDENCE = 0.55;
 export const MIN_REWARD_RISK = 1.2;
 export const STALE_MS = 120_000;
 
+export type Strategy = "trend" | "range";
+/** Facts that argue against a purchase. */
+export type RiskCode = "falling" | "late" | "quiet" | "ceiling" | "costly" | "shallow" | "overrun" | "herd" | "ordinary";
+
 export type Proposal = {
   mint: string;
   action: "buy" | "sell" | "hold";
+  strategy: Strategy;
   entry: number;
   stop: number;
   take: number;
   sizeUsd: number;
   confidence: number;
   codes: ReasonCode[];
+  against: RiskCode[];
   /** Free text, only from Claude. */
   why?: string;
+  whyNot?: string;
   invalidation?: string;
 };
-export type CheckId = "confidence" | "fresh" | "token" | "stop" | "reward" | "size" | "cash" | "slots" | "held" | "daily" | "slippage" | "liquidity" | "pause" | "reentry";
+export type CheckId = "confidence" | "fresh" | "token" | "stop" | "reward" | "size" | "cash" | "slots" | "held" | "daily" | "slippage" | "liquidity" | "pause" | "reentry" | "openrisk" | "edge" | "regime" | "kind" | "pace";
 export type Check = { id: CheckId; ok: boolean };
 export type Author = "rules" | "claude";
-export type Decision = Omit<Proposal, "mint"> & { id: string; t: number; mint: string; sym: string; by: Author; score: number; rsi: number; checks: Check[]; outcome: "opened" | "closed" | "hold" | "blocked" };
+export type Decision = Omit<Proposal, "mint"> & { id: string; t: number; mint: string; sym: string; by: Author; score: number; rsi: number; checks: Check[]; /** Loss at the stop, costs included. */ worstUsd: number; outcome: "opened" | "closed" | "hold" | "blocked" };
 export type ExitReason = "stop" | "take" | "trail" | "time" | "signal" | "liquidity" | "ai" | "manual" | "withdraw";
-export type Position = { id: string; mint: string; sym: string; units: number; cost: number; entry: number; stop: number; take: number; risk: number; peak: number; openedAt: number; entryLiq: number; by: Author };
-export type Closed = Position & { exit: number; proceeds: number; pnl: number; closedAt: number; reason: ExitReason };
+export type Position = { id: string; mint: string; sym: string; units: number; cost: number; entry: number; stop: number; take: number; risk: number; peak: number; openedAt: number; entryLiq: number; by: Author; strategy: Strategy; kind: Kind; /** Price on screen when the trade was decided; entry is what the fill cost. */ quoted: number; sol: number };
+export type Closed = Position & { exit: number; proceeds: number; pnl: number; closedAt: number; reason: ExitReason; exitQuoted: number; solExit: number; /** Highest price in the hours after the exit. */ highAfter: number };
 export type Move = { id: string; t: number; kind: "deposit" | "withdraw"; sym: string; amount: number; usd: number };
 export type Point = { t: number; value: number; net: number };
 export type State = {
-  version: 3;
+  version: 4;
   wallet: { USDC: number; SOL: number; tokens: Record<string, { sym: string; units: number }> };
   /** null until the first deposit opens the vault. */
   vault: { USDC: number; SOL: number } | null;
@@ -73,16 +88,31 @@ export type State = {
 };
 
 /** What the engine needs to know about a pair right now. */
+export type Quote = NonNullable<ReturnType<Market["quote"]>>;
 export type Market = {
   now: number;
   solPrice: number;
-  quote(mint: string): { sym: string; price: number; at: number; liq: number; block: Block | null; features: Features | null; impact(side: "buy" | "sell", usd: number): number } | null;
+  /** Trend of SOL, which most pairs follow. */
+  regime: Regime | null;
+  quote(mint: string): { sym: string; price: number; at: number; liq: number; block: Block | null; kind: Kind; features: Features | null; impact(side: "buy" | "sell", usd: number): number } | null;
 };
 
 export const START = { USDC: 10_000, SOL: 20 };
 export const emptyState = (): State => ({
-  version: 3, wallet: { ...START, tokens: {} }, vault: null, positions: [], closed: [], moves: [], decisions: [], equity: [], net: 0, limits: DEFAULT_LIMITS, running: false, lastCycle: 0, pausedUntil: 0,
+  version: 4, wallet: { ...START, tokens: {} }, vault: null, positions: [], closed: [], moves: [], decisions: [], equity: [], net: 0, limits: DEFAULT_LIMITS, running: false, lastCycle: 0, pausedUntil: 0,
 });
+
+/** Reads a saved account. Version 3 lacked the newer limits and the figures used to review trades. */
+export function restore(raw: unknown): State | null {
+  const s = raw as State & { version: number };
+  if (s?.version === 4) return s;
+  if (s?.version !== 3) return null;
+  const more = <P extends Position>(p: P): P => ({ ...p, strategy: "trend", kind: "other", quoted: p.entry, sol: 0 });
+  return {
+    ...s, version: 4, limits: { ...DEFAULT_LIMITS, ...s.limits }, positions: s.positions.map(more), closed: s.closed.map((c) => ({ ...more(c), exitQuoted: c.exit, solExit: 0, highAfter: c.exit })),
+    decisions: s.decisions.map((d) => ({ ...d, strategy: "trend" as const, against: [], worstUsd: 0 })),
+  };
+}
 
 export class MoneyError extends Error {
   constructor(public code: "amount" | "wallet" | "vault" | "no_vault") {
@@ -151,7 +181,7 @@ export function closePosition(s: State, id: string, m: Market, reason: ExitReaso
   const price = q?.price ?? p.entry;
   const fill = price * (1 - Math.min(0.95, q?.impact("sell", p.units * price) ?? 0.01));
   const proceeds = Math.max(0, p.units * fill - NETWORK_FEE_USD);
-  const done: Closed = { ...p, exit: fill, proceeds, pnl: proceeds - p.cost, closedAt: m.now, reason };
+  const done: Closed = { ...p, exit: fill, proceeds, pnl: proceeds - p.cost, closedAt: m.now, reason, exitQuoted: price, solExit: m.solPrice, highAfter: price };
   const closed = cap([done, ...s.closed], 1000);
   const streak = closed.findIndex((c) => c.pnl > 0);
   const losses = streak < 0 ? closed.length : streak;
@@ -163,9 +193,43 @@ export const closeAll = (s: State, m: Market, reason: ExitReason): State => mark
 
 export const dayPnl = (s: State, now: number) => s.closed.reduce((a, c) => (Math.floor(c.closedAt / DAY) === Math.floor(now / DAY) ? a + c.pnl : a), 0);
 
+/** How long a closed trade is followed, to see whether the exit came too early. */
+const FOLLOW_MS = 4 * HOUR;
+function watchClosed(s: State, m: Market): State {
+  let changed = false;
+  const closed = s.closed.map((c, i) => {
+    if (i > 40 || m.now - c.closedAt > FOLLOW_MS) return c;
+    const q = m.quote(c.mint);
+    if (!q || m.now - q.at > STALE_MS || q.price <= c.highAfter) return c;
+    changed = true;
+    return { ...c, highAfter: q.price };
+  });
+  return changed ? { ...s, closed } : s;
+}
+
+/** Money lost if every stop fired now at its price. A stop above the entry risks nothing. */
+export const openRisk = (s: State) => s.positions.reduce((a, p) => a + Math.max(0, p.cost - p.units * p.stop), 0);
+
+/** Cost of buying and selling again, as a share of the trade. */
+const roundTrip = (q: Quote, usd: number) => q.impact("buy", usd) + q.impact("sell", usd) + (2 * NETWORK_FEE_USD) / Math.max(usd, 1);
+
+/** Loss at the stop, with the costs of both trades. */
+function worst(p: Proposal, q: Quote): number {
+  return p.sizeUsd * (Math.max(0, 1 - p.stop / q.price) + roundTrip(q, p.sizeUsd));
+}
+
+/** The largest trade whose loss at the stop stays inside the allowed share of the account. */
+function sized(s: State, p: Proposal, q: Quote, value: number): number {
+  const room = Math.min((value * s.limits.riskPct) / 100, (value * s.limits.maxOpenRiskPct) / 100 - openRisk(s));
+  let usd = Math.min(p.sizeUsd, s.limits.maxTradeUsd);
+  /* Impact grows with size, so the size settles in a few rounds. */
+  for (let i = 0; i < 4 && usd > 0; i++) usd = Math.min(usd, room / Math.max(1e-6, worst({ ...p, sizeUsd: usd }, q) / usd));
+  return Math.max(0, Math.floor(usd));
+}
+
 /** Exits. Plain code on every price update; the model has no say in whether a stop fires. */
 export function manage(s0: State, m: Market): State {
-  let s = s0;
+  let s = watchClosed(s0, m);
   for (const p of s0.positions) {
     const q = m.quote(p.mint);
     if (!q || m.now - q.at > STALE_MS) continue;
@@ -185,7 +249,9 @@ export function manage(s0: State, m: Market): State {
   return s.positions.length < s0.positions.length ? mark(s, m) : s;
 }
 
-export function check(s: State, p: Proposal, m: Market): Check[] {
+const today = (t: number, now: number) => Math.floor(t / DAY) === Math.floor(now / DAY);
+
+export function check(s: State, p: Proposal, m: Market, rules: Rules = RULES): Check[] {
   const q = m.quote(p.mint);
   const price = q?.price ?? 0;
   const risk = 1 - p.stop / price;
@@ -207,20 +273,27 @@ export function check(s: State, p: Proposal, m: Market): Check[] {
     { id: "daily", ok: dayPnl(s, m.now) > -s.limits.maxDailyLossUsd },
     { id: "pause", ok: m.now >= s.pausedUntil },
     { id: "reentry", ok: !last || m.now - last.closedAt >= REENTRY_MS },
+    ...(rules.sizing ? [{ id: "openrisk" as const, ok: !!q && openRisk(s) + worst(p, q) <= (equity(s, m) * s.limits.maxOpenRiskPct) / 100 + 1 }] : []),
+    ...(rules.edge ? [{ id: "edge" as const, ok: !!q && reward >= MIN_EDGE * roundTrip(q, p.sizeUsd) }] : []),
+    ...(rules.regime ? [{ id: "regime" as const, ok: q?.features?.regime === (p.strategy === "trend" ? "up" : "range") && m.regime !== "down" }] : []),
+    ...(rules.groups ? [{ id: "kind" as const, ok: s.positions.filter((x) => x.kind === q?.kind).length < s.limits.maxPerKind }] : []),
+    ...(rules.pace ? [{ id: "pace" as const, ok: [...s.positions, ...s.closed].filter((x) => today(x.openedAt, m.now)).length < s.limits.maxTradesPerDay }] : []),
   ];
 }
 
 /** One analysis cycle: signal exits, then the proposals through the risk checks, one by one. */
-export function runCycle(s0: State, cycle: number, by: Author, proposals: Proposal[], m: Market): State {
+export function runCycle(s0: State, cycle: number, by: Author, proposals: Proposal[], m: Market, rules: Rules = RULES): State {
   if (!s0.running || !s0.vault || cycle <= s0.lastCycle) return s0;
   let s: State = { ...s0, lastCycle: cycle };
   for (const p of s.positions) {
     const f = m.quote(p.mint)?.features;
-    if (f && f.score < 34) s = closePosition(s, p.id, m, "signal");
+    /* A sideways trade is bought low on purpose, so only a turn into a falling trend breaks its idea. */
+    if (f && (p.strategy === "range" ? f.regime === "down" : f.score < 34)) s = closePosition(s, p.id, m, "signal");
   }
-  proposals.forEach((p, i) => {
-    const q = m.quote(p.mint);
-    const base = { ...p, id: `${cycle}-${i}`, t: m.now, sym: q?.sym ?? "?", by, score: q?.features?.score ?? 0, rsi: Math.round(q?.features?.rsi ?? 50) };
+  proposals.forEach((raw, i) => {
+    const q = m.quote(raw.mint);
+    const p = rules.sizing && q && raw.action === "buy" ? { ...raw, sizeUsd: sized(s, raw, q, equity(s, m)) } : raw;
+    const base = { ...p, id: `${cycle}-${i}`, t: m.now, sym: q?.sym ?? "?", by, score: q?.features?.score ?? 0, rsi: Math.round(q?.features?.rsi ?? 50), worstUsd: q && p.action === "buy" ? worst(p, q) : 0 };
     const log = (checks: Check[], outcome: Decision["outcome"]) => (s = { ...s, decisions: cap([{ ...base, checks, outcome }, ...s.decisions], 300) });
     const held = s.positions.find((x) => x.mint === p.mint);
     if (p.action === "sell" && held) {
@@ -228,11 +301,11 @@ export function runCycle(s0: State, cycle: number, by: Author, proposals: Propos
       return log([], "closed");
     }
     if (p.action !== "buy") return log([], "hold");
-    const checks = check(s, p, m);
+    const checks = check(s, p, m, rules);
     if (checks.some((c) => !c.ok)) return log(checks, "blocked");
     const fill = q!.price * (1 + q!.impact("buy", p.sizeUsd));
     const pos: Position = {
-      id: `${p.mint}-${cycle}`, mint: p.mint, sym: q!.sym, units: p.sizeUsd / fill, cost: p.sizeUsd + NETWORK_FEE_USD, entry: fill, stop: p.stop, take: p.take, risk: fill - p.stop, peak: q!.price, openedAt: m.now, entryLiq: q!.liq, by,
+      id: `${p.mint}-${cycle}`, mint: p.mint, sym: q!.sym, units: p.sizeUsd / fill, cost: p.sizeUsd + NETWORK_FEE_USD, entry: fill, stop: p.stop, take: p.take, risk: fill - p.stop, peak: q!.price, openedAt: m.now, entryLiq: q!.liq, by, strategy: p.strategy, kind: q!.kind, quoted: q!.price, sol: m.solPrice,
     };
     s = { ...s, vault: { ...s.vault!, USDC: s.vault!.USDC - pos.cost }, positions: [pos, ...s.positions] };
     log(checks, "opened");

@@ -126,6 +126,9 @@ test("перевірка на історії показує бота поруч 
   await page.goto("/results");
   await expect(page.getByText("Просто тримати SOL")).toBeVisible();
   await expect(page.getByRole("heading", { level: 1 })).toContainText(/Бот (випередив|відстав від) утримання SOL/);
+  for (const name of ["До і після", "Звідки взявся результат", "Що дає кожна зміна окремо"]) await expect(page.getByRole("heading", { name })).toBeVisible();
+  await page.getByRole("button", { name: "Тиждень запису" }).click();
+  await expect(page.getByRole("button", { name: "Тиждень запису" })).toHaveAttribute("aria-pressed", "true");
   await expect(page.getByText(/Токени, що тим часом згасли/)).toBeVisible();
 });
 
@@ -179,4 +182,14 @@ test("пари стоять від найвищої оцінки до найни
   const top = scores.slice(0, 48).map(Number);
   expect(top.every((n) => Number.isFinite(n))).toBe(true);
   expect(top).toEqual([...top].sort((a, b) => b - a));
+});
+
+test("сейф показує стрес-тест, а журнал аргумент проти угоди", async ({ page }) => {
+  await page.goto("/account");
+  await expect(page.getByRole("heading", { name: /впадуть на 20%/ })).toBeVisible();
+  await page.goto("/history");
+  await page.getByRole("button", { name: "Журнал рішень" }).click();
+  await page.getByRole("listitem").filter({ hasText: "Купив" }).first().getByRole("button").click();
+  await expect(page.getByText("Проти:").first()).toBeVisible();
+  await expect(page.getByText(/збиток до/).first()).toBeVisible();
 });

@@ -36,7 +36,7 @@ const save = (name: string, value: unknown) => {
 /** Real market and paper account, running on the server whether or not a page is open. */
 class Live {
   pairs: Pair[] = [];
-  state: engine.State = load<engine.State>("state") ?? engine.emptyState();
+  state: engine.State = engine.restore(load("state")) ?? engine.emptyState();
   thinking = false;
   problem: string | null = null;
   private pools: Record<string, string> = load("pools") ?? {};
@@ -163,11 +163,12 @@ class Live {
     return {
       now: Date.now(),
       solPrice: this.price.get(SOL_MINT)?.v ?? 0,
+      regime: this.feature(SOL_MINT)?.regime ?? null,
       quote: (mint) => {
         const p = by.get(mint);
         const px = this.price.get(mint);
         if (!p || !px) return null;
-        return { sym: p.sym, price: px.v, at: px.at, liq: p.liq, block: p.block, features: this.feature(mint), impact: (side, usd) => impact(this.depth.get(mint), side, usd, p.liq) };
+        return { sym: p.sym, price: px.v, at: px.at, liq: p.liq, block: p.block, kind: p.kind, features: this.feature(mint), impact: (side, usd) => impact(this.depth.get(mint), side, usd, p.liq) };
       },
     };
   }
@@ -205,7 +206,7 @@ class Live {
       if (claudeReady() && list.length) {
         by = "claude";
         try {
-          proposals = await claudeProposals(list, { equity, cash: this.state.vault?.USDC ?? 0, maxTradeUsd });
+          proposals = await claudeProposals(list, { equity, cash: this.state.vault?.USDC ?? 0, maxTradeUsd, marketRegime: this.feature(SOL_MINT)?.regime ?? "unknown" });
         } catch (e) {
           proposals = [];
           this.problem = `claude: ${e instanceof Error ? e.message : e}`;

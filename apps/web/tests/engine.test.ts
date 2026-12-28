@@ -61,9 +61,8 @@ describe("entries", () => {
     ["stop", { stop: 101 }, {}],
     ["reward", { take: 101 }, {}],
     ["slippage", {}, { cost: 0.02 }],
-    ["size", { sizeUsd: 1_001 }, {}],
     ["size", { sizeUsd: 0 }, {}],
-    ["cash", { sizeUsd: 1_000 }, {}, { vault: { USDC: 900, SOL: 0 } }],
+    ["cash", { sizeUsd: 1_000 }, {}, { vault: { USDC: 10, SOL: 50 } }],
     ["pause", {}, {}, { pausedUntil: NOW + 1 }],
     ["slots", {}, {}, { limits: { ...e.DEFAULT_LIMITS, maxPositions: 0 } }],
   ];
@@ -81,7 +80,7 @@ describe("entries", () => {
   });
   test("a daily loss halts new entries until the next UTC day", () => {
     const s = e.closePosition(open(), open().positions[0].id, market({ AAA: { price: 30 } }), "stop");
-    expect(e.runCycle(s, 2, "rules", [buy("BBB")], market({ BBB: { price: 100 } })).positions).toHaveLength(0);
+    expect(e.runCycle({ ...s, limits: { ...s.limits, maxDailyLossUsd: 100 } }, 2, "rules", [buy("BBB")], market({ BBB: { price: 100 } })).positions).toHaveLength(0);
     expect(e.runCycle(s, 3, "rules", [buy("BBB")], market({ BBB: { price: 100 } }, NOW + 24 * HOUR)).positions).toHaveLength(1);
   });
   test("a streak of losses pauses the bot", () => {

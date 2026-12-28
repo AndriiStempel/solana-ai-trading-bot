@@ -1,0 +1,26 @@
+/**
+ * Rules added after the first week of results. Each can be switched off by itself, so a backtest can
+ * show what one change does while everything else stays the same. Trading always uses RULES.
+ */
+export type Rules = {
+  /** Trade size comes from the loss allowed at the stop, for one trade and for all open ones together. */
+  sizing: boolean;
+  /** The target must be worth several times the cost of getting in and out. */
+  edge: boolean;
+  /** Tell a trend from a sideways market first, then use the strategy made for it. */
+  regime: boolean;
+  /** Tokens of one kind fall together, so their number is limited. */
+  groups: boolean;
+  /** A cap on trades per day. */
+  pace: boolean;
+};
+export const RULES: Rules = { sizing: true, edge: true, regime: true, groups: true, pace: true };
+export const OLD_RULES: Rules = { sizing: false, edge: false, regime: false, groups: false, pace: false };
+
+/* Fixed on 28 December 2026, before the rules were run on any data. */
+/** Target distance against the round-trip cost. */
+export const MIN_EDGE = 4;
+/** Share of the path that went one way over the last 8 hours. Above it the market is trending. */
+export const TREND_EFFICIENCY = 0.3;
+/** Standard deviations below the average, and RSI, at which a sideways market counts as cheap. */
+export const RANGE_ENTRY = { deviations: 2, rsi: 35 };

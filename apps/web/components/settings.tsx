@@ -11,11 +11,11 @@ export function Settings() {
   const { t, lang, setLang, view, act, say, source, setSource, onlyReplay, backend } = useStore();
   const { limits } = view!.state;
   const fields: [keyof Limits, string, string][] = [
-    ["maxTradeUsd", t("Найбільша угода", "Largest trade"), "$"], ["maxPositions", t("Позицій одночасно", "Positions at once"), ""], ["maxDailyLossUsd", t("Денний збиток, після якого стоп", "Daily loss that halts trading"), "$"], ["maxSlippagePct", t("Найбільший вплив на ціну", "Largest price impact"), "%"],
+    ["riskPct", t("Можна втратити на одній угоді", "One trade may lose"), "%"], ["maxOpenRiskPct", t("Можна втратити на всіх відкритих разом", "All open trades may lose"), "%"], ["maxTradeUsd", t("Найбільша угода", "Largest trade"), "$"], ["maxPositions", t("Позицій одночасно", "Positions at once"), ""], ["maxPerKind", t("Позицій одного виду, наприклад мемів", "Positions of one kind, such as memes"), ""], ["maxTradesPerDay", t("Угод на день", "Trades per day"), ""], ["maxDailyLossUsd", t("Денний збиток, після якого стоп", "Daily loss that halts trading"), "$"], ["maxSlippagePct", t("Найбільший вплив на ціну", "Largest price impact"), "%"],
     ["minLiquidityUsd", t("Найменша ліквідність пари", "Smallest pair liquidity"), "$"], ["maxHoldHours", t("Тримати позицію не довше", "Hold a position at most"), t("год", "h")], ["lossStreak", t("Збитків поспіль до паузи", "Losses in a row before a pause"), ""],
   ];
   const [text, setText] = useState(() => Object.fromEntries(fields.map(([k]) => [k, String(limits[k])])) as Record<keyof Limits, string>);
-  const read = (k: keyof Limits) => { const n = parseAmount(text[k]); return n !== null && n >= LIMIT_RANGE[k][0] && n <= LIMIT_RANGE[k][1] && (!["maxPositions", "lossStreak"].includes(k) || Number.isInteger(n)) ? n : null; };
+  const read = (k: keyof Limits) => { const n = parseAmount(text[k]); return n !== null && n >= LIMIT_RANGE[k][0] && n <= LIMIT_RANGE[k][1] && (!["maxPositions", "lossStreak", "maxPerKind", "maxTradesPerDay"].includes(k) || Number.isInteger(n)) ? n : null; };
   const ok = fields.every(([k]) => read(k) !== null);
   const save = async () => { if (ok && (await act({ type: "limits", limits: Object.fromEntries(fields.map(([k]) => [k, read(k)])) as Limits }))) say("plain", t("Ліміти збережено.", "Limits saved.")); };
   const h2 = "m-0 mb-3 text-lg";

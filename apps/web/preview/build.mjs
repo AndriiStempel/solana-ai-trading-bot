@@ -37,4 +37,4 @@ writeFileSync(
 </html>
 `,
 );
-copyFileSync("public/snapshot.json", "dist/preview/snapshot.json");
+for (const f of ["snapshot.json", "experiment.json"]) copyFileSync(`public/${f}`, `dist/preview/${f}`);

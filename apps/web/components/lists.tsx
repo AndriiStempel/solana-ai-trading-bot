@@ -5,7 +5,8 @@ import { useState, type ReactNode } from "react";
 import type { View } from "@/lib/client/backend";
 import { dateTime, num, price, signedPct, signedUsd, time, usd } from "@/lib/format";
 import type { Closed, Decision, Position } from "@/lib/terminal/engine";
-import { checkText, exitText, failText, outcomeText, whyText } from "@/lib/terminal/text";
+import { split, verdict } from "@/lib/terminal/review";
+import { checkText, exitText, failText, outcomeText, verdictText, whyNotText, whyText } from "@/lib/terminal/text";
 import { useStore } from "./providers";
 import { cx, Empty, tone } from "./ui";
 
@@ -52,16 +53,22 @@ export function Positions({ view }: { view: View }) {
   );
 }
 
+/** The price on screen when the trade was decided, under the price it really got. */
+function Wanted({ at }: { at: number }) {
+  const { t, lang } = useStore();
+  return <span className="block text-sm text-mute">{t("на екрані", "on screen")} {price(lang, at)}</span>;
+}
+
 export function Deals({ closed }: { closed: Closed[] }) {
   const { t, lang } = useStore();
   if (!closed.length) return <Empty>{t("Закритих угод ще немає.", "No closed trades yet.")}</Empty>;
   return (
     <div className="overflow-x-auto">
-      <table className="num w-full min-w-[620px] border-collapse text-left">
-        <thead className="text-sm text-mute"><tr>{[t("Пара", "Pair"), t("Закрито", "Closed"), t("Вхід", "Entry"), t("Вихід", "Exit"), t("Сума", "Size"), t("Чому", "Why"), t("Результат", "Result")].map((h, i) => <th key={h} className={cx("px-4 py-2 font-medium", i === 6 && "text-right")}>{h}</th>)}</tr></thead>
+      <table className="num w-full min-w-[760px] border-collapse text-left">
+        <thead className="text-sm text-mute"><tr>{[t("Пара", "Pair"), t("Закрито", "Closed"), t("Вхід", "Entry"), t("Вихід", "Exit"), t("Сума", "Size"), t("Чому", "Why"), t("Витрати", "Costs"), t("Головна причина", "Main reason"), t("Результат", "Result")].map((h, i) => <th key={h} className={cx("px-4 py-2 font-medium", i === 8 && "text-right")}>{h}</th>)}</tr></thead>
         <tbody>
           {closed.map((c) => (
-            <tr key={c.id + c.closedAt} className="border-t border-line"><td className="px-4 py-2 font-semibold">{c.sym}</td><td className="px-4 text-soft">{dateTime(lang, c.closedAt)}</td><td className="px-4">{price(lang, c.entry)}</td><td className="px-4">{price(lang, c.exit)}</td><td className="px-4">{usd(lang, c.cost, 0)}</td><td className="px-4 text-soft">{exitText(t, c.reason)}</td><td className={cx("px-4 text-right font-semibold", tone(c.pnl))}>{signedUsd(lang, c.pnl)}</td></tr>
+            <tr key={c.id + c.closedAt} className="border-t border-line"><td className="px-4 py-2 font-semibold">{c.sym}</td><td className="px-4 text-soft">{dateTime(lang, c.closedAt)}</td><td className="px-4">{price(lang, c.entry)}<Wanted at={c.quoted} /></td><td className="px-4">{price(lang, c.exit)}<Wanted at={c.exitQuoted} /></td><td className="px-4">{usd(lang, c.cost, 0)}</td><td className="px-4 text-soft">{exitText(t, c.reason)}</td><td className="px-4 text-soft">{signedUsd(lang, split(c).costs)}</td><td className="px-4 text-soft">{verdictText(t, verdict(c))}</td><td className={cx("px-4 text-right font-semibold", tone(c.pnl))}>{signedUsd(lang, c.pnl)}</td></tr>
           ))}
         </tbody>
       </table>
@@ -84,8 +91,9 @@ export function DecisionRow({ d, open: start = false }: { d: Decision; open?: bo
         <div className="mt-2 pl-0 sm:pl-16">
           {d.outcome === "blocked" && <p className="mt-0">{whyText(t, d)}</p>}
           <dl className="num m-0 flex flex-wrap gap-x-5 gap-y-1">
-            {([[t("Вирішив", "Decided by"), d.by === "claude" ? "Claude" : t("правила", "rules")], [t("Оцінка", "Score"), d.score], ["RSI", d.rsi], ...(d.action === "buy" ? [[t("Впевненість", "Confidence"), `${Math.round(d.confidence * 100)}%`], [t("Вхід", "Entry"), price(lang, d.entry)], ["Stop-loss", price(lang, d.stop)], ["Take-profit", price(lang, d.take)], [t("Розмір", "Size"), usd(lang, d.sizeUsd, 0)]] : [])] as [string, ReactNode][]).map(([k, v]) => <div key={k} className="flex gap-1.5"><dt className="text-mute">{k}</dt><dd className="m-0 font-semibold">{v}</dd></div>)}
+            {([[t("Вирішив", "Decided by"), d.by === "claude" ? "Claude" : t("правила", "rules")], [t("Оцінка", "Score"), d.score], ["RSI", d.rsi], ...(d.action === "buy" ? [[t("Впевненість", "Confidence"), `${Math.round(d.confidence * 100)}%`], [t("Вхід", "Entry"), price(lang, d.entry)], [t("Стратегія", "Strategy"), d.strategy === "range" ? t("рух убік", "sideways") : t("тренд", "trend")], ["Stop-loss", price(lang, d.stop)], ["Take-profit", price(lang, d.take)], [t("Розмір", "Size"), usd(lang, d.sizeUsd, 0)]] : [])] as [string, ReactNode][]).map(([k, v]) => <div key={k} className="flex gap-1.5"><dt className="text-mute">{k}</dt><dd className="m-0 font-semibold">{v}</dd></div>)}
           </dl>
+          {d.action === "buy" && <p className="mb-0"><span className="text-warn">{t("Проти: ", "Against: ")}</span>{whyNotText(t, d)}{d.worstUsd > 0 && <span className="num"> {t("Якщо спрацює стоп, збиток до", "If the stop fires, the loss is up to")} <b className="text-loss">{usd(lang, d.worstUsd)}</b>.</span>}</p>}
           {d.invalidation && <p className="mb-0 text-soft">{t("Скасує ідею: ", "What cancels it: ")}{d.invalidation}</p>}
           {d.checks.length > 0 && <ul className="m-0 mt-2 grid list-none gap-x-6 p-0 text-[15px] sm:grid-cols-2">{d.checks.map((c) => <li key={c.id} className="flex items-center gap-2 text-soft">{c.ok ? <Check size={16} className="shrink-0 text-gain" aria-label={t("так", "yes")} /> : <X size={16} className="shrink-0 text-loss" aria-label={t("ні", "no")} />}{checkText(t, c.id)}</li>)}</ul>}
         </div>

@@ -1,0 +1,16 @@
+import type { Closed, Strategy } from "./engine";
+import type { review } from "./review";
+import type { Rules } from "./rules";
+
+export type Outcome = { from: number; to: number; ret: number; hold: number; drawdown: number; trades: number; wins: number; costs: number; review: ReturnType<typeof review>; strategies: Record<Strategy, { trades: number; pnl: number }>; /** 95% range of the total when the same trades are drawn at random with repeats. */ luck: [number, number]; curve: { t: number; bot: number; hold: number }[] };
+type Both = { unseen: Outcome; week: Outcome };
+/** Result of scripts/experiment.ts, shown on the backtest page. */
+export type Experiment = { made: number; pairs: number; before: Both; after: Both; single: Record<keyof Rules, { unseen: number; week: number; trades: number }> };
+
+/** How far the total could have moved by luck alone, from 4,000 random redraws of the same trades. The seed is fixed. */
+export function luck(closed: Closed[]): [number, number] {
+  let x = 7;
+  const random = () => (x = (x * 16807) % 2147483647) / 2147483647;
+  const totals = Array.from({ length: 4_000 }, () => closed.reduce((a) => a + closed[Math.floor(random() * closed.length)].pnl, 0)).sort((a, b) => a - b);
+  return [Math.round(totals[100]), Math.round(totals[3_899])];
+}

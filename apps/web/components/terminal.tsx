@@ -8,7 +8,7 @@ import { compact, dateTime, num, price, signedPct, time, usd, type Lang } from "
 import { STALE_MS } from "@/lib/terminal/engine";
 import { impact, ladder } from "@/lib/terminal/fills";
 import { reasons } from "@/lib/terminal/signals";
-import { blockText, phaseText, reasonText } from "@/lib/terminal/text";
+import { blockText, phaseText, reasonText, regimeText } from "@/lib/terminal/text";
 import type { Row } from "@/lib/terminal/world";
 import { Chart, type Tools } from "./chart";
 import { Core } from "./core";
@@ -146,7 +146,7 @@ function Mind({ view, row }: { view: View; row: Row }) {
         <div className="flex items-baseline justify-between gap-3"><h3 className="m-0 min-w-0 truncate text-lg">{t(`Що AI бачить у ${row.sym}`, `What the AI sees in ${row.sym}`)}</h3><span className="num display text-2xl">{row.score ?? "·"}</span></div>
         {f ? (
           <>
-            <p className="my-1">{reasons(f).map((c) => reasonText(t, c)).join(", ")}</p>
+            <p className="my-1"><b className="text-peach">{regimeText(t, f.regime)}.</b> {reasons(f).map((c) => reasonText(t, c)).join(", ")}</p>
             <dl className="num m-0 grid grid-cols-2 gap-x-6">{([["RSI", Math.round(f.rsi)], ["ATR", signedPct(lang, f.atr).replace("+", "")], [t("Об'єм", "Volume"), `×${num(lang, f.volume, 1)}`], ["VWAP", signedPct(lang, f.vwapGap * f.atr)]] as [string, ReactNode][]).map(([k, v]) => <div key={k} className="flex justify-between"><dt className="text-mute">{k}</dt><dd className="m-0 font-semibold">{v}</dd></div>)}</dl>
           </>
         ) : <p className="my-1 text-mute">{t("Історія свічок ще завантажується, оцінки немає.", "Candle history is still loading, so there is no score.")}</p>}

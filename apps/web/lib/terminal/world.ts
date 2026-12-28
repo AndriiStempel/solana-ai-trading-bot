@@ -2,6 +2,8 @@ import type { Market, State } from "./engine";
 import * as engine from "./engine";
 import { ruleProposals, shortlist, type Candidate } from "./analyst";
 import { impact } from "./fills";
+import { tradeCosts } from "./review";
+import { RULES, type Rules } from "./rules";
 import { analyse, BAR, WARMUP, type Features } from "./signals";
 import { unpack, type Snapshot } from "./snapshot";
 import type { Candle, Depth, Pair } from "./types";
@@ -61,14 +63,16 @@ export class Recording {
   }
 
   market(now: number): Market {
+    const sol = this.tracks.get(SOL_MINT);
     return {
       now,
       solPrice: this.quotePrice(SOL_MINT, now) ?? 0,
+      regime: sol ? (this.feature(sol, now)?.regime ?? null) : null,
       quote: (mint) => {
         const tr = this.tracks.get(mint);
         const price = tr && this.price(tr, now);
         if (!tr || price === null || price === undefined) return null;
-        return { sym: tr.pair.sym, price, at: now, liq: tr.pair.liq, block: tr.pair.block, features: this.feature(tr, now), impact: (side, usd) => impact(this.depth[mint], side, usd, tr.pair.liq) };
+        return { sym: tr.pair.sym, price, at: now, liq: tr.pair.liq, block: tr.pair.block, kind: tr.pair.kind, features: this.feature(tr, now), impact: (side, usd) => impact(this.depth[mint], side, usd, tr.pair.liq) };
       },
     };
   }
@@ -92,25 +96,25 @@ export class Recording {
     });
   }
 
-  candidates(s: State, now: number): Candidate[] {
+  candidates(s: State, now: number, rules: Rules = RULES): Candidate[] {
     const all: Candidate[] = [];
     for (const tr of this.tracks.values()) {
       const f = this.feature(tr, now);
       const price = this.price(tr, now);
       if (f && price) all.push({ pair: { ...tr.pair, price }, f, held: s.positions.some((p) => p.mint === tr.pair.mint), spreadPct: impact(this.depth[tr.pair.mint], "buy", 1_000, tr.pair.liq) * 100 });
     }
-    return shortlist(all);
+    return shortlist(all, rules);
   }
 
   /** Moves the paper account from one moment to the next, stopping at every point where a price path turns. */
-  advance(s0: State, from: number, to: number, each?: (s: State, now: number) => void): State {
+  advance(s0: State, from: number, to: number, each?: (s: State, now: number) => void, rules: Rules = RULES): State {
     let s = s0;
     const step = BAR / 3;
     for (let t = Math.floor(from / step) * step + step; t <= to; t += step) {
       const m = this.market(t);
-      if (s.positions.length) s = engine.manage(s, m);
+      if (s.positions.length || s.closed.length) s = engine.manage(s, m);
       if (t % BAR === 0) {
-        s = engine.runCycle(s, t / BAR, "rules", s.running ? ruleProposals(this.candidates(s, t), engine.equity(s, m), s.limits.maxTradeUsd) : [], m);
+        s = engine.runCycle(s, t / BAR, "rules", s.running ? ruleProposals(this.candidates(s, t, rules), engine.equity(s, m), s.limits.maxTradeUsd, rules) : [], m, rules);
         if (s.vault && (t / BAR) % 4 === 0) s = engine.mark(s, m);
         each?.(s, t);
       }
@@ -119,10 +123,10 @@ export class Recording {
   }
 }
 
-export type Backtest = { from: number; to: number; start: number; end: number; ret: number; hold: number; drawdown: number; trades: number; wins: number; costs: number; curve: { t: number; bot: number; hold: number }[] };
+export type Backtest = { from: number; to: number; start: number; end: number; ret: number; hold: number; drawdown: number; trades: number; wins: number; costs: number; closed: engine.Closed[]; curve: { t: number; bot: number; hold: number }[] };
 
 /** The same engine and rules over the whole recording, against buying SOL at the start and waiting. */
-export function backtest(rec: Recording, limits: engine.Limits, cash = 10_000): Backtest {
+export function backtest(rec: Recording, limits: engine.Limits, rules: Rules = RULES, cash = 10_000): Backtest {
   let s = engine.deposit({ ...engine.emptyState(), wallet: { USDC: cash, SOL: 0, tokens: {} }, limits }, "USDC", cash, rec.market(rec.start));
   s = { ...s, running: true };
   const sol0 = rec.quotePrice(SOL_MINT, rec.start)!;
@@ -134,9 +138,9 @@ export function backtest(rec: Recording, limits: engine.Limits, cash = 10_000): 
     peak = Math.max(peak, v);
     drawdown = Math.max(drawdown, 1 - v / peak);
     if ((now / BAR) % 4 === 0) curve.push({ t: now, bot: v, hold: (cash * rec.quotePrice(SOL_MINT, now)!) / sol0 });
-  });
+  }, rules);
   s = engine.closeAll(s, rec.market(rec.end), "manual");
   const end = s.vault!.USDC;
   curve.push({ t: rec.end, bot: end, hold: (cash * rec.quotePrice(SOL_MINT, rec.end)!) / sol0 });
-  return { from: rec.start, to: rec.end, start: cash, end, ret: end / cash - 1, hold: rec.quotePrice(SOL_MINT, rec.end)! / sol0 - 1, drawdown, trades: s.closed.length, wins: s.closed.filter((c) => c.pnl > 0).length, costs: s.closed.reduce((a, c) => a + c.cost - c.units * (c.entry / (1 + impact(rec.depth[c.mint], "buy", c.cost, c.entryLiq))), 0), curve };
+  return { from: rec.start, to: rec.end, start: cash, end, ret: end / cash - 1, hold: rec.quotePrice(SOL_MINT, rec.end)! / sol0 - 1, drawdown, trades: s.closed.length, wins: s.closed.filter((c) => c.pnl > 0).length, costs: s.closed.reduce((a, c) => a + tradeCosts(c), 0), closed: s.closed, curve };
 }

@@ -31,11 +31,11 @@ export function unpack(p: Packed): Candle[] {
   return out;
 }
 
-export function build(t: number, pairs: Pair[], candles: Record<string, Candle[]>, depth: Record<string, Depth>, trades: Record<string, Trade[]>): Snapshot {
+export function build(t: number, pairs: Pair[], candles: Record<string, Candle[]>, depth: Record<string, Depth>, trades: Record<string, Trade[]>, keep = 700): Snapshot {
   const end = Math.floor(t / BAR) * BAR - BAR;
   const bars: Snapshot["bars"] = {};
   for (const p of pairs) {
-    const cs = fillGaps(clean(candles[p.mint] ?? []).filter((c) => c.t <= end), BAR, end).slice(-700);
+    const cs = fillGaps(clean(candles[p.mint] ?? []).filter((c) => c.t <= end), BAR, end).slice(-keep);
     if (cs.length > 1) bars[p.mint] = pack(cs);
   }
   return { t, pairs, bars, depth, trades: Object.fromEntries(Object.entries(trades).map(([k, v]) => [k, v.map((x) => [x.t, x.side === "buy" ? 1 : 0, Number(x.usd.toPrecision(4)), Number(x.price.toPrecision(6))])])) };
