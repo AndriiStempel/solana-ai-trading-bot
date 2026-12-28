@@ -1,4 +1,4 @@
-import { fillGaps } from "./indicators";
+import { clean, fillGaps } from "./indicators";
 import { BAR } from "./signals";
 import type { Candle, Depth, Pair, Trade } from "./types";
 
@@ -8,7 +8,7 @@ export type Snapshot = { t: number; pairs: Pair[]; bars: Record<string, Packed>;
 
 export function pack(cs: Candle[]): Packed {
   const unit = Number((cs[0].c / 50_000).toPrecision(3));
-  const n = (x: number) => Math.round(x / unit);
+  const n = (x: number) => Math.max(1, Math.round(x / unit));
   let prev = 0;
   const d: number[] = [];
   for (const c of cs) {
@@ -35,7 +35,7 @@ export function build(t: number, pairs: Pair[], candles: Record<string, Candle[]
   const end = Math.floor(t / BAR) * BAR - BAR;
   const bars: Snapshot["bars"] = {};
   for (const p of pairs) {
-    const cs = fillGaps((candles[p.mint] ?? []).filter((c) => c.t <= end), BAR, end).slice(-700);
+    const cs = fillGaps(clean(candles[p.mint] ?? []).filter((c) => c.t <= end), BAR, end).slice(-700);
     if (cs.length > 1) bars[p.mint] = pack(cs);
   }
   return { t, pairs, bars, depth, trades: Object.fromEntries(Object.entries(trades).map(([k, v]) => [k, v.map((x) => [x.t, x.side === "buy" ? 1 : 0, Number(x.usd.toPrecision(4)), Number(x.price.toPrecision(6))])])) };

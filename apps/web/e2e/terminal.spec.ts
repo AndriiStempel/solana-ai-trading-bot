@@ -171,3 +171,12 @@ test("гаманець: підключення, баланс, відключен
   await expect(dialog(page).getByRole("button", { name: "Phantom" })).toBeVisible();
   expect(await page.evaluate(() => (window as unknown as { calls: string[] }).calls)).toEqual(["connect", "disconnect"]);
 });
+
+test("пари стоять від найвищої оцінки до найнижчої", async ({ page }) => {
+  await page.goto("/terminal");
+  if (phone(page)) await page.getByRole("link", { name: "Пари", exact: true }).click();
+  const scores = await page.getByTestId("pairs").getByRole("button").locator("span:first-child:not(span span)").evaluateAll((xs) => xs.map((x) => x.textContent));
+  const top = scores.slice(0, 48).map(Number);
+  expect(top.every((n) => Number.isFinite(n))).toBe(true);
+  expect(top).toEqual([...top].sort((a, b) => b - a));
+});

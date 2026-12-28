@@ -1,3 +1,4 @@
+import { clean } from "../terminal/indicators";
 import type { Candle, Trade } from "../terminal/types";
 import { Limiter } from "./limiter";
 
@@ -34,7 +35,7 @@ export async function fetchCandles(pool: string, mint: string, interval: Interva
   const r = await limiter.json<{ data: { attributes: { ohlcv_list: [number, number, number, number, number, number][] } } }>(
     `${HOST}/pools/${pool}/ohlcv/${unit}?aggregate=${aggregate}&limit=${limit}&currency=usd&token=${mint}`,
   );
-  return r.data.attributes.ohlcv_list.map(([t, o, h, l, c, v]) => ({ t: t * 1000, o, h, l, c, v })).sort((a, b) => a.t - b.t);
+  return clean(r.data.attributes.ohlcv_list.map(([t, o, h, l, c, v]) => ({ t: t * 1000, o, h, l, c, v })).sort((a, b) => a.t - b.t));
 }
 
 export async function fetchTrades(pool: string, mint: string): Promise<Trade[]> {

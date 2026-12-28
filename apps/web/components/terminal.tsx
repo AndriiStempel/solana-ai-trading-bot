@@ -73,7 +73,7 @@ function Tape({ row }: { row: Row }) {
   if (!list.length) return <Empty>{t("Для цієї пари стрічку угод не записано.", "No trade tape was recorded for this pair.")}</Empty>;
   return (
     <>
-      {view!.mode === "replay" && <p className="m-0 px-4 pt-2 text-sm text-mute">{t(`Знято ${dateTime(lang, list[0].t)}, наприкінці запису.`, `Captured ${dateTime(lang, list[0].t)}, at the end of the recording.`)}</p>}
+      {view!.mode === "replay" && <p className="m-0 px-4 pt-2 text-sm text-mute">{t(`Знято ${dateTime(lang, list[0].t)}, після кінця запису.`, `Captured ${dateTime(lang, list[0].t)}, after the recording ends.`)}</p>}
       <table className="num w-full border-collapse"><thead className="text-left text-sm text-mute"><tr><th className="px-4 py-1.5 font-medium">{t("Час", "Time")}</th><th className="font-medium">{t("Ціна", "Price")}</th><th className="px-4 text-right font-medium">{t("Сума", "Value")}</th></tr></thead>
         <tbody>{list.slice(0, 40).map((x) => <tr key={x.id}><td className="px-4 py-0.5 text-mute">{time(lang, x.t, true)}</td><td className={x.side === "buy" ? "text-gain" : "text-loss"}><span className="sr-only">{x.side === "buy" ? t("купівля", "buy") : t("продаж", "sell")} </span>{price(lang, x.price)}</td><td className={cx("px-4 text-right", x.usd >= 1000 && "font-bold")}>{usd(lang, x.usd, x.usd < 100 ? 2 : 0)}</td></tr>)}</tbody></table>
     </>

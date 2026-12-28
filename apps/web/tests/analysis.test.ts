@@ -1,7 +1,7 @@
 import { describe, expect, test } from "vitest";
 import { buildPrompt, parseAnswer, ruleProposals, shortlist, type Candidate } from "@/lib/terminal/analyst";
 import { impact, ladder } from "@/lib/terminal/fills";
-import { aggregate, atrPct, ema, fillGaps, macd, rsi, vwap } from "@/lib/terminal/indicators";
+import { aggregate, atrPct, clean, ema, fillGaps, macd, rsi, vwap } from "@/lib/terminal/indicators";
 import { levels, zones } from "@/lib/terminal/levels";
 import { analyse, WARMUP } from "@/lib/terminal/signals";
 import { build, pack, unpack } from "@/lib/terminal/snapshot";
@@ -32,6 +32,15 @@ describe("indicators", () => {
     expect(fillGaps([cs[0], cs[3]], 900_000)).toHaveLength(4);
     const [a, b] = aggregate(cs, 3_600_000);
     expect([a.o, a.c, a.h, b.o]).toEqual([cs[0].o, cs[3].c, Math.max(...cs.slice(0, 4).map((x) => x.h)), cs[4].o]);
+  });
+  test("a broken print is dropped, a real crash is kept", () => {
+    const cs = walk(20);
+    const at = (k: number, by: number) => cs.map((c, i) => (i >= k ? { ...c, o: c.o * by, h: c.h * by, l: c.l * by, c: c.c * by } : c));
+    const glitch = cs.map((c, i) => (i === 9 ? { ...c, l: c.l / 1e6, c: c.c / 1e6 } : c));
+    expect(clean(glitch)).toHaveLength(19);
+    expect(clean(at(9, 1e-3))).toHaveLength(20);
+    expect(clean([{ ...cs[0], c: 0 }, cs[1]])).toHaveLength(1);
+    expect(analyse(fillGaps(clean(walk(80)), 900_000)).at(-1)!.score).toBeGreaterThanOrEqual(0);
   });
   test("levels sit on both sides of the price, zones inside the range", () => {
     const cs = walk(240, 3);

@@ -72,6 +72,22 @@ export function atrPct(cs: Candle[], period = 14): Track {
   });
 }
 
+/**
+ * Drops broken prints: prices that are not positive, and jumps of more than 20 times that the very next candles undo.
+ * A real crash stays, because the price does not come back.
+ */
+export function clean(cs: Candle[]): Candle[] {
+  const far = (a: number, b: number) => a / b > 20 || b / a > 20;
+  const out: Candle[] = [];
+  cs.forEach((c, i) => {
+    if (![c.o, c.h, c.l, c.c].every((x) => x > 0 && Number.isFinite(x))) return;
+    const last = out[out.length - 1]?.c;
+    if (last && far(c.c, last) && cs.slice(i + 1, i + 4).some((n) => n.c > 0 && !far(n.c, last))) return;
+    out.push({ ...c, h: Math.min(c.h, Math.max(c.o, c.c) * 20), l: Math.max(c.l, Math.min(c.o, c.c) / 20) });
+  });
+  return out;
+}
+
 /** GeckoTerminal leaves out candles without trades. Price stood still then, so flat candles fill the gaps. */
 export function fillGaps(cs: Candle[], size: number, end?: number): Candle[] {
   const out: Candle[] = [];
