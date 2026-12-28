@@ -1,4 +1,4 @@
-import type { Proposal, RiskCode } from "./engine";
+import type { Limits, Proposal, RiskCode } from "./engine";
 import { RULES, type Rules } from "./rules";
 import { cheapInRange, reasons, type Features } from "./signals";
 import type { Pair } from "./types";
@@ -7,10 +7,10 @@ export type Candidate = { pair: Pair; f: Features; spreadPct: number; held: bool
 export const CANDIDATES = 8;
 
 /** Code narrows 200 pairs to a handful before any model is asked. */
-export function shortlist(all: Candidate[], rules: Rules = RULES): Candidate[] {
+export function shortlist(all: Candidate[], sideways: boolean, rules: Rules = RULES): Candidate[] {
   const held = all.filter((c) => c.held);
   /* A cheap sideways pair has a low trend score by nature, so it is ranked by how far it fell. */
-  const rank = (c: Candidate) => (rules.regime && cheapInRange(c.f) ? 60 - 10 * c.f.deviation : c.f.score);
+  const rank = (c: Candidate) => (sideways && rules.regime && cheapInRange(c.f) ? 60 - 10 * c.f.deviation : c.f.score);
   const fresh = all.filter((c) => !c.held && !c.pair.block && rank(c) >= 62).sort((a, b) => rank(b) - rank(a));
   return [...held, ...fresh].slice(0, CANDIDATES);
 }
@@ -33,10 +33,10 @@ export function objections(c: Candidate): RiskCode[] {
 }
 
 /** Rule-based proposals. They trade when no Claude key is set, and in the backtest. */
-export function ruleProposals(list: Candidate[], equity: number, maxTradeUsd: number, rules: Rules = RULES): Proposal[] {
+export function ruleProposals(list: Candidate[], equity: number, { maxTradeUsd, sideways }: Pick<Limits, "maxTradeUsd" | "sideways">, rules: Rules = RULES): Proposal[] {
   return list.map((c) => {
     const { pair, f, held } = c;
-    if (rules.regime && cheapInRange(f)) {
+    if (sideways && rules.regime && cheapInRange(f)) {
       const gain = f.mean / pair.price - 1;
       return {
         mint: pair.mint, action: held || gain <= 0 ? "hold" : "buy", strategy: "range", entry: pair.price, stop: pair.price * (1 - gain / 1.3), take: f.mean,
@@ -85,7 +85,7 @@ export function parseAnswer(value: unknown, list: Candidate[], maxTradeUsd: numb
 const sig = (n: number) => Number(n.toPrecision(5));
 
 /** Pairs go to the model as P1..P8 with numbers only. Token names are written by strangers and never reach the prompt. */
-export function buildPrompt(list: Candidate[], account: { equity: number; cash: number; marketRegime: string }, language: "uk" | "en"): { system: string; user: string } {
+export function buildPrompt(list: Candidate[], account: { equity: number; cash: number; marketRegime: string; sideways: boolean }, language: "uk" | "en"): { system: string; user: string } {
   return {
     system: `You review spot trade candidates on Solana for a paper-trading account. Long only, no leverage, bought with USDC. Code has already screened 200 pairs and computed the figures; it also sets the trade size from the allowed loss and enforces stops and limits after you answer.
 
@@ -93,7 +93,7 @@ For each candidate choose buy, sell (only if held is true) or hold. Hold is the 
 
 Figures: trend, momentum, breakout and vwap_gap are in units of the 15-minute ATR. volume is the last hour against the usual hour. cost_pct is the one-way cost of a $1000 trade. score is the screener's 0-100 trend summary. regime is the last 8 hours: up, down or range. deviation is the distance from the 5-hour average in standard deviations. market_regime is the same reading for SOL, which most pairs follow.
 
-In an up regime look for continuation. In a range look for a drop to the lower edge with the average as the target. Do not buy in a down regime.
+In an up regime look for continuation. ${account.sideways ? "In a range look for a drop to the lower edge with the average as the target." : "Do not buy in a range: that strategy is switched off."} Do not buy in a down regime.
 
 For a buy set stop_loss below price by 1 to 12 percent, take_profit at least 1.2 times that distance above, at a distance of at least 4 times the round trip cost (twice cost_pct), and confidence from 0 to 1. For hold and sell use 0 for the numbers you do not need.
 why: one or two short sentences in ${language === "uk" ? "Ukrainian" : "English"} naming the figures that decided it. why_not: one short sentence, same language, with the strongest reason the trade could fail; required for a buy. invalidation: one short sentence on what would cancel the idea.`,

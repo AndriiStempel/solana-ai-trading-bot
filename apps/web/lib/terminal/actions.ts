@@ -25,7 +25,7 @@ export function apply(s: engine.State, a: Action, m: engine.Market): engine.Stat
     case "close":
       return engine.mark(engine.closePosition(s, String(a.id), m, "manual"), m);
     case "limits": {
-      const limits = Object.fromEntries(Object.keys(engine.LIMIT_RANGE).map((k) => [k, a.limits[k as keyof engine.Limits]])) as engine.Limits;
+      const limits = Object.fromEntries([...Object.keys(engine.LIMIT_RANGE), "sideways"].map((k) => [k, a.limits[k as keyof engine.Limits]])) as engine.Limits;
       if (!engine.validLimits(limits)) throw new engine.MoneyError("amount");
       return { ...s, limits };
     }

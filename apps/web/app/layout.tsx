@@ -17,7 +17,7 @@ export default function RootLayout({ children }: { children: ReactNode }) {
   return (
     <html lang="uk">
       <body>
-        <Providers>{children}</Providers>
+        <Providers hosted={!!process.env.VERCEL}>{children}</Providers>
       </body>
     </html>
   );

@@ -126,6 +126,7 @@ describe("actions from the interface", () => {
   });
   test("limits outside the range and unknown actions are refused", () => {
     expect(() => apply(funded(), { type: "limits", limits: { ...e.DEFAULT_LIMITS, maxTradeUsd: 1e9 } }, m)).toThrow();
+    expect(() => apply(funded(), { type: "limits", limits: { ...e.DEFAULT_LIMITS, sideways: 1 as never } }, m)).toThrow();
     expect(() => apply(funded(), { type: "limits", limits: { ...e.DEFAULT_LIMITS, maxPositions: "2" as never } }, m)).toThrow();
     expect(() => apply(funded(), { type: "deposit", sym: "BTC" as never, amount: 1 }, m)).toThrow();
     expect(() => apply(funded(), { type: "transfer" } as never, m)).toThrow();

@@ -21,7 +21,7 @@ export type AskClaude = (prompt: string) => Promise<unknown>;
 
 type Store = {
   t: T; lang: Lang; setLang: (l: Lang) => void;
-  source: Source; setSource: (s: Source) => void; onlyReplay: boolean; snapshotUrl: string;
+  source: Source; setSource: (s: Source) => void; onlyReplay: boolean; framed: boolean; snapshotUrl: string;
   backend: Backend | null; view: View | null; failed: boolean;
   act: (a: Action) => Promise<boolean>;
   pick: string; setPick: (mint: string) => void;
@@ -53,8 +53,10 @@ const writePrefs = (change: object) => {
   }
 };
 
-export function Providers({ children, onlyReplay = false, ask = null }: { children: ReactNode; onlyReplay?: boolean; ask?: AskClaude | null }) {
-  const snapshotUrl = onlyReplay ? "snapshot.json" : "/snapshot.json";
+/** hosted: a public copy without a live server. framed: the static page inside a frame that wallets cannot reach. */
+export function Providers({ children, hosted = false, framed = false, ask = null }: { children: ReactNode; hosted?: boolean; framed?: boolean; ask?: AskClaude | null }) {
+  const onlyReplay = hosted || framed;
+  const snapshotUrl = framed ? "snapshot.json" : "/snapshot.json";
   const [lang, setLangState] = useState<Lang>("uk");
   const [source, setSourceState] = useState<Source | null>(null);
   const [backend, setBackend] = useState<Backend | null>(null);
@@ -129,7 +131,7 @@ export function Providers({ children, onlyReplay = false, ask = null }: { childr
 
   /* A wallet connected before returns on its own if it still trusts this site; no window opens. */
   useEffect(() => {
-    if (onlyReplay) return;
+    if (framed) return;
     const name = readPrefs().wallet;
     if (!name) return;
     let done = false;
@@ -141,7 +143,7 @@ export function Providers({ children, onlyReplay = false, ask = null }: { childr
     };
     again();
     return wallets.onWallets(again);
-  }, [onlyReplay, accept]);
+  }, [framed, accept]);
   const current = linked?.wallet;
   useEffect(() => {
     if (!current) return;
@@ -149,7 +151,7 @@ export function Providers({ children, onlyReplay = false, ask = null }: { childr
   }, [current, accept]);
 
   const store = useMemo<Store>(() => ({
-    t, lang, source: source ?? "live", onlyReplay, snapshotUrl, backend, view, failed, pick, setPick, radar, setRadar, tab, setTab, panel, setPanel, linked, say, ask,
+    t, lang, source: source ?? "live", onlyReplay, framed, snapshotUrl, backend, view, failed, pick, setPick, radar, setRadar, tab, setTab, panel, setPanel, linked, say, ask,
     setLang: (l) => (setLangState(l), writePrefs({ lang: l })),
     setSource: (s) => (setSourceState(s), writePrefs({ source: s })),
     act: async (a) => {
@@ -171,7 +173,7 @@ export function Providers({ children, onlyReplay = false, ask = null }: { childr
       setLinked(null);
     },
     refreshBalance: () => linked && loadBalance(linked.address),
-  }), [t, lang, source, onlyReplay, snapshotUrl, backend, view, failed, pick, radar, tab, panel, linked, say, ask, accept, loadBalance]);
+  }), [t, lang, source, onlyReplay, framed, snapshotUrl, backend, view, failed, pick, radar, tab, panel, linked, say, ask, accept, loadBalance]);
 
   return (
     <Ctx.Provider value={store}>

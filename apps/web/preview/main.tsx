@@ -3,6 +3,7 @@ import { createRoot } from "react-dom/client";
 import { Account } from "@/components/account";
 import { History } from "@/components/history";
 import { Landing } from "@/components/landing";
+import { Overview } from "@/components/overview";
 import { Providers, type AskClaude } from "@/components/providers";
 import { Results } from "@/components/results";
 import { Settings } from "@/components/settings";
@@ -17,7 +18,7 @@ declare global {
   }
 }
 
-const PAGES: Record<string, () => React.JSX.Element> = { "/terminal": Terminal, "/account": Account, "/results": Results, "/history": History, "/settings": Settings };
+const PAGES: Record<string, () => React.JSX.Element> = { "/overview": Overview, "/terminal": Terminal, "/account": Account, "/results": Results, "/history": History, "/settings": Settings };
 
 function App() {
   const path = usePathname();
@@ -34,7 +35,7 @@ function Root() {
   useEffect(() => {
     window.claude?.use("sample").then((s) => s && setAsk(() => (prompt: string) => s.json(prompt, { cache: false })), () => {});
   }, []);
-  return <Providers onlyReplay ask={ask}><App /></Providers>;
+  return <Providers framed ask={ask}><App /></Providers>;
 }
 
 createRoot(document.getElementById("root")!).render(<Root />);

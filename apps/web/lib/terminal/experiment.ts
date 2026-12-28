@@ -3,9 +3,11 @@ import type { review } from "./review";
 import type { Rules } from "./rules";
 
 export type Outcome = { from: number; to: number; ret: number; hold: number; drawdown: number; trades: number; wins: number; costs: number; review: ReturnType<typeof review>; strategies: Record<Strategy, { trades: number; pnl: number }>; /** 95% range of the total when the same trades are drawn at random with repeats. */ luck: [number, number]; curve: { t: number; bot: number; hold: number }[] };
-type Both = { unseen: Outcome; week: Outcome };
+/** November was run last, after sideways trades were switched off because of the two December spans. */
+export type Span = "november" | "december" | "week";
+type Spans<T> = Record<Span, T>;
 /** Result of scripts/experiment.ts, shown on the backtest page. */
-export type Experiment = { made: number; pairs: number; before: Both; after: Both; single: Record<keyof Rules, { unseen: number; week: number; trades: number }> };
+export type Experiment = { made: number; pairs: number; before: Spans<Outcome>; after: Spans<Outcome>; /** The same rules with sideways trades on. */ sideways: Spans<Outcome>; single: Record<keyof Rules, Spans<number>> };
 
 /** How far the total could have moved by luck alone, from 4,000 random redraws of the same trades. The seed is fixed. */
 export function luck(closed: Closed[]): [number, number] {

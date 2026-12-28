@@ -180,6 +180,7 @@ class Live {
         const px = this.price.get(pair.mint);
         return f && px ? [{ pair: { ...pair, price: px.v }, f, held: this.state.positions.some((p) => p.mint === pair.mint), spreadPct: impact(this.depth.get(pair.mint), "buy", 1_000, pair.liq) * 100 }] : [];
       }),
+      this.state.limits.sideways,
     );
   }
 
@@ -200,13 +201,13 @@ class Live {
       const list = this.candidates();
       for (const c of list) await this.depthOf(c.pair.mint, 10 * 60_000);
       const equity = engine.equity(this.state, this.market());
-      const { maxTradeUsd } = this.state.limits;
+      const { maxTradeUsd, sideways } = this.state.limits;
       let by: engine.Author = "rules";
-      let proposals = ruleProposals(list, equity, maxTradeUsd);
+      let proposals = ruleProposals(list, equity, this.state.limits);
       if (claudeReady() && list.length) {
         by = "claude";
         try {
-          proposals = await claudeProposals(list, { equity, cash: this.state.vault?.USDC ?? 0, maxTradeUsd, marketRegime: this.feature(SOL_MINT)?.regime ?? "unknown" });
+          proposals = await claudeProposals(list, { equity, cash: this.state.vault?.USDC ?? 0, maxTradeUsd, marketRegime: this.feature(SOL_MINT)?.regime ?? "unknown", sideways });
         } catch (e) {
           proposals = [];
           this.problem = `claude: ${e instanceof Error ? e.message : e}`;
@@ -285,4 +286,8 @@ class Live {
 }
 
 const shared = globalThis as { __live?: Live };
-export const live = () => (shared.__live ??= new Live());
+/** One feed per server process. A hosted copy (Vercel) has no lasting process, so it only plays the recording. */
+export const live = () => {
+  if (process.env.VERCEL) throw new Error("live mode is off on this host");
+  return (shared.__live ??= new Live());
+};

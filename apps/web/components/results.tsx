@@ -2,28 +2,30 @@
 
 import { useEffect, useState } from "react";
 import { day, signedPct, signedUsd, usd } from "@/lib/format";
-import type { Experiment, Outcome } from "@/lib/terminal/experiment";
+import type { Experiment, Outcome, Span } from "@/lib/terminal/experiment";
 import { verdictText } from "@/lib/terminal/text";
 import type { Verdict } from "@/lib/terminal/review";
 import { TimeChart } from "./equity";
 import { useStore } from "./providers";
 import { cx, Page, Skeleton, Tabs, tone } from "./ui";
 
+const SPANS = ["november", "december", "week"] as const;
+
 export function Results() {
-  const { t, lang, onlyReplay } = useStore();
+  const { t, lang, framed } = useStore();
   const [x, setX] = useState<Experiment | null>(null);
   const [failed, setFailed] = useState(false);
-  const [span, setSpan] = useState<"unseen" | "week">("unseen");
+  const [span, setSpan] = useState<Span>("november");
   useEffect(() => {
     let on = true;
-    fetch(onlyReplay ? "experiment.json" : "/experiment.json").then((r) => (r.ok ? r.json() : Promise.reject())).then((v) => on && setX(v as Experiment)).catch(() => on && setFailed(true));
+    fetch(framed ? "experiment.json" : "/experiment.json").then((r) => (r.ok ? r.json() : Promise.reject())).then((v: Experiment) => on && (v.after?.november ? setX(v) : setFailed(true))).catch(() => on && setFailed(true));
     return () => void (on = false);
-  }, [onlyReplay]);
+  }, [framed]);
   if (failed) return <Page title={t("Перевірка на історії", "Backtest")}><p>{t("Результати не завантажилися. Оновіть сторінку.", "The results did not load. Refresh the page.")}</p></Page>;
   if (!x) return <Page title={t("Перевірка на історії", "Backtest")}><Skeleton className="h-80" /></Page>;
 
   const [before, after] = [x.before[span], x.after[span]];
-  const { ret, hold } = x.after.unseen;
+  const { ret, hold } = x.after.november;
   const title = ret > hold ? t("Бот випередив утримання SOL", "The bot beat holding SOL") : t("Бот відстав від утримання SOL", "The bot trailed holding SOL");
   const dates = (o: Outcome) => `${day(lang, o.from)} – ${day(lang, o.to)}`;
   const pct = (v: number) => <span className={tone(v)}>{signedPct(lang, v)}</span>;
@@ -40,8 +42,8 @@ export function Results() {
 
   return (
     <Page title={title}>
-      <p className="mt-0 max-w-[72ch] text-lg text-soft">{t(`Нові правила зафіксовано до запуску, а потім прогнано на трьох тижнях, яких бот не бачив: ${dates(x.after.unseen)}. Тиждень запису показано окремо, бо на ньому помітили слабкі місця старих правил. Старт $10 000, Claude участі не брав.`, `The new rules were fixed first, then run on three weeks the bot had not seen: ${dates(x.after.unseen)}. The recorded week is shown separately, because that is where the old rules' weak spots were noticed. Start of $10,000; Claude took no part.`)}</p>
-      <Tabs className="border-b border-line" label={t("Період", "Period")} value={span} onChange={setSpan} items={[["unseen", t("Небачені три тижні", "Unseen three weeks")], ["week", t("Тиждень запису", "Recorded week")]]} />
+      <p className="mt-0 max-w-[72ch] text-lg text-soft">{t(`Угоди в русі вбік вимкнено, бо вони були збиткові в обох грудневих періодах. Тому чесна перевірка поточного бота лише одна: ${dates(x.after.november)}, цих даних він раніше не бачив. Старт $10 000, Claude участі не брав.`, `Sideways trades are off because they lost money in both December spans. So only one span tests the current bot fairly: ${dates(x.after.november)}, which it had not seen before. Start of $10,000; Claude took no part.`)}</p>
+      <Tabs className="border-b border-line" label={t("Період", "Period")} value={span} onChange={setSpan} items={SPANS.map((k) => [k, dates(x.after[k])])} />
       <div className="my-6 flex flex-wrap gap-x-14 gap-y-4">
         {([[t("Після змін", "After the changes"), after.ret], [t("До змін", "Before"), before.ret], [t("Просто тримати SOL", "Simply holding SOL"), after.hold]] as const).map(([k, v]) => <div key={k}><div className="text-soft">{k}</div><div className={cx("num display text-[clamp(30px,4.4vw,48px)] leading-tight", tone(v))}>{signedPct(lang, v)}</div></div>)}
       </div>
@@ -67,13 +69,13 @@ export function Results() {
           ])}
         </section>
         <section><h2 className="m-0 mb-2 text-lg">{t("Що дає кожна зміна окремо", "What each change does by itself")}</h2>
-          {table([t("Старі правила плюс", "Old rules plus"), t("Небачені", "Unseen"), t("Тиждень", "Week")], [[t("нічого", "nothing"), pct(x.before.unseen.ret), pct(x.before.week.ret)], ...names.map(([k, n]) => [n, pct(x.single[k].unseen), pct(x.single[k].week)]), [t("усе разом", "all of them"), pct(x.after.unseen.ret), pct(x.after.week.ret)]])}
+          {table([t("Старі правила плюс", "Old rules plus"), ...SPANS.map((k) => day(lang, x.after[k].from))], [[t("нічого", "nothing"), ...SPANS.map((k) => pct(x.before[k].ret))], ...names.map(([k, n]) => [n, ...SPANS.map((s) => pct(x.single[k][s]))]), [t("усе разом", "all of them"), ...SPANS.map((k) => pct(x.sideways[k].ret))], [t("усе, без угод у русі вбік", "all, without sideways trades"), ...SPANS.map((k) => pct(x.after[k].ret))]])}
         </section>
         <section><h2 className="m-0 mb-2 text-lg">{t("Чому цьому не варто вірити на слово", "Why not to take this at face value")}</h2>
           <ul className="m-0 grid list-disc gap-2 pl-5 text-soft">
             <li>{t(`Результат після змін може бути везінням. Якби ті самі угоди випали в іншому наборі, підсумок був би від ${signedUsd(lang, after.luck[0])} до ${signedUsd(lang, after.luck[1])}.`, `The result after the changes could be luck. A different draw of the same trades would end between ${signedUsd(lang, after.luck[0])} and ${signedUsd(lang, after.luck[1])}.`)}</li>
             <li>{t("Бот завжди тримає частину грошей у USDC. Тому в падінні він обходить SOL уже через це, а в рості відстає.", "The bot always keeps part of the money in USDC. That alone beats SOL in a fall and trails it in a rise.")}</li>
-            <li>{t("Чотири тижні це мало. Інший місяць може дати протилежний результат.", "Four weeks is short. Another month could show the opposite.")}</li>
+            <li>{t("Сім тижнів це мало. Інший місяць може дати протилежний результат.", "Seven weeks is short. Another month could show the opposite.")}</li>
             <li>{t(`Взято ${x.pairs} пар, відібраних за сьогоднішнім об'ємом. Токени, що тим часом згасли, сюди не потрапили, і це прикрашає обидва результати.`, `The ${x.pairs} pairs were chosen by today's volume. Tokens that faded in the meantime are missing, which flatters both results.`)}</li>
             <li>{t("Глибину ринку знято один раз, у минулому вона була іншою. Рух усередині 15-хвилинної свічки відтворено приблизно.", "Market depth was captured once and was different in the past. Movement inside a 15-minute candle is approximated.")}</li>
             <li>{t("Рішення приймаються лише за закритими свічками, майбутніх цін бот не бачить.", "Decisions use closed candles only, so the bot never sees future prices.")}</li>

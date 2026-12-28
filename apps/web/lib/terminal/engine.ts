@@ -26,12 +26,15 @@ export type Limits = {
   /** Open positions of one kind, such as memecoins. */
   maxPerKind: number;
   maxTradesPerDay: number;
+  /** Also buy the lower edge of a sideways market. Off by default: these trades lost money in both December tests. */
+  sideways: boolean;
 };
-export const DEFAULT_LIMITS: Limits = { maxTradeUsd: 1_000, maxPositions: 6, maxDailyLossUsd: 300, maxSlippagePct: 0.6, minLiquidityUsd: 100_000, maxHoldHours: 24, lossStreak: 4, riskPct: 1, maxOpenRiskPct: 5, maxPerKind: 3, maxTradesPerDay: 8 };
-export const LIMIT_RANGE: Record<keyof Limits, [number, number]> = {
+export type NumericLimit = Exclude<keyof Limits, "sideways">;
+export const DEFAULT_LIMITS: Limits = { maxTradeUsd: 1_000, maxPositions: 6, maxDailyLossUsd: 300, maxSlippagePct: 0.6, minLiquidityUsd: 100_000, maxHoldHours: 24, lossStreak: 4, riskPct: 1, maxOpenRiskPct: 5, maxPerKind: 3, maxTradesPerDay: 8, sideways: false };
+export const LIMIT_RANGE: Record<NumericLimit, [number, number]> = {
   maxTradeUsd: [10, 5_000], maxPositions: [1, 12], maxDailyLossUsd: [5, 5_000], maxSlippagePct: [0.1, 3], minLiquidityUsd: [20_000, 5_000_000], maxHoldHours: [1, 168], lossStreak: [2, 10], riskPct: [0.1, 3], maxOpenRiskPct: [0.5, 5], maxPerKind: [1, 12], maxTradesPerDay: [1, 50],
 };
-export const validLimits = (l: Limits) => (Object.keys(LIMIT_RANGE) as (keyof Limits)[]).every((k) => Number.isFinite(l[k]) && l[k] >= LIMIT_RANGE[k][0] && l[k] <= LIMIT_RANGE[k][1]);
+export const validLimits = (l: Limits) => typeof l.sideways === "boolean" && (Object.keys(LIMIT_RANGE) as NumericLimit[]).every((k) => Number.isFinite(l[k]) && l[k] >= LIMIT_RANGE[k][0] && l[k] <= LIMIT_RANGE[k][1]);
 
 export const PAUSE_MS = 6 * HOUR;
 /** A pair just closed is left alone for a while, so one choppy chart cannot eat the account. */
@@ -105,7 +108,7 @@ export const emptyState = (): State => ({
 /** Reads a saved account. Version 3 lacked the newer limits and the figures used to review trades. */
 export function restore(raw: unknown): State | null {
   const s = raw as State & { version: number };
-  if (s?.version === 4) return s;
+  if (s?.version === 4) return { ...s, limits: { ...DEFAULT_LIMITS, ...s.limits } };
   if (s?.version !== 3) return null;
   const more = <P extends Position>(p: P): P => ({ ...p, strategy: "trend", kind: "other", quoted: p.entry, sol: 0 });
   return {
@@ -275,7 +278,7 @@ export function check(s: State, p: Proposal, m: Market, rules: Rules = RULES): C
     { id: "reentry", ok: !last || m.now - last.closedAt >= REENTRY_MS },
     ...(rules.sizing ? [{ id: "openrisk" as const, ok: !!q && openRisk(s) + worst(p, q) <= (equity(s, m) * s.limits.maxOpenRiskPct) / 100 + 1 }] : []),
     ...(rules.edge ? [{ id: "edge" as const, ok: !!q && reward >= MIN_EDGE * roundTrip(q, p.sizeUsd) }] : []),
-    ...(rules.regime ? [{ id: "regime" as const, ok: q?.features?.regime === (p.strategy === "trend" ? "up" : "range") && m.regime !== "down" }] : []),
+    ...(rules.regime ? [{ id: "regime" as const, ok: (p.strategy === "trend" ? q?.features?.regime === "up" : s.limits.sideways && q?.features?.regime === "range") && m.regime !== "down" }] : []),
     ...(rules.groups ? [{ id: "kind" as const, ok: s.positions.filter((x) => x.kind === q?.kind).length < s.limits.maxPerKind }] : []),
     ...(rules.pace ? [{ id: "pace" as const, ok: [...s.positions, ...s.closed].filter((x) => today(x.openedAt, m.now)).length < s.limits.maxTradesPerDay }] : []),
   ];

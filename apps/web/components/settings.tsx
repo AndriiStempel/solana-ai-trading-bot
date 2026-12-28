@@ -3,21 +3,22 @@
 import { useState } from "react";
 import { num, parseAmount } from "@/lib/format";
 import { ReplayBackend } from "@/lib/client/replay";
-import { DEFAULT_LIMITS, LIMIT_RANGE, type Limits } from "@/lib/terminal/engine";
+import { DEFAULT_LIMITS, LIMIT_RANGE, type Limits, type NumericLimit } from "@/lib/terminal/engine";
 import { useStore } from "./providers";
 import { Button, cx, Page, Tabs } from "./ui";
 
 export function Settings() {
   const { t, lang, setLang, view, act, say, source, setSource, onlyReplay, backend } = useStore();
   const { limits } = view!.state;
-  const fields: [keyof Limits, string, string][] = [
+  const fields: [NumericLimit, string, string][] = [
     ["riskPct", t("Можна втратити на одній угоді", "One trade may lose"), "%"], ["maxOpenRiskPct", t("Можна втратити на всіх відкритих разом", "All open trades may lose"), "%"], ["maxTradeUsd", t("Найбільша угода", "Largest trade"), "$"], ["maxPositions", t("Позицій одночасно", "Positions at once"), ""], ["maxPerKind", t("Позицій одного виду, наприклад мемів", "Positions of one kind, such as memes"), ""], ["maxTradesPerDay", t("Угод на день", "Trades per day"), ""], ["maxDailyLossUsd", t("Денний збиток, після якого стоп", "Daily loss that halts trading"), "$"], ["maxSlippagePct", t("Найбільший вплив на ціну", "Largest price impact"), "%"],
     ["minLiquidityUsd", t("Найменша ліквідність пари", "Smallest pair liquidity"), "$"], ["maxHoldHours", t("Тримати позицію не довше", "Hold a position at most"), t("год", "h")], ["lossStreak", t("Збитків поспіль до паузи", "Losses in a row before a pause"), ""],
   ];
-  const [text, setText] = useState(() => Object.fromEntries(fields.map(([k]) => [k, String(limits[k])])) as Record<keyof Limits, string>);
-  const read = (k: keyof Limits) => { const n = parseAmount(text[k]); return n !== null && n >= LIMIT_RANGE[k][0] && n <= LIMIT_RANGE[k][1] && (!["maxPositions", "lossStreak", "maxPerKind", "maxTradesPerDay"].includes(k) || Number.isInteger(n)) ? n : null; };
+  const [text, setText] = useState(() => Object.fromEntries(fields.map(([k]) => [k, String(limits[k])])) as Record<NumericLimit, string>);
+  const [sideways, setSideways] = useState(limits.sideways);
+  const read = (k: NumericLimit) => { const n = parseAmount(text[k]); return n !== null && n >= LIMIT_RANGE[k][0] && n <= LIMIT_RANGE[k][1] && (!["maxPositions", "lossStreak", "maxPerKind", "maxTradesPerDay"].includes(k) || Number.isInteger(n)) ? n : null; };
   const ok = fields.every(([k]) => read(k) !== null);
-  const save = async () => { if (ok && (await act({ type: "limits", limits: Object.fromEntries(fields.map(([k]) => [k, read(k)])) as Limits }))) say("plain", t("Ліміти збережено.", "Limits saved.")); };
+  const save = async () => { if (ok && (await act({ type: "limits", limits: { ...Object.fromEntries(fields.map(([k]) => [k, read(k)])), sideways } as Limits }))) say("plain", t("Ліміти збережено.", "Limits saved.")); };
   const h2 = "m-0 mb-3 text-lg";
   return (
     <Page title={t("Налаштування", "Settings")}>
@@ -35,8 +36,12 @@ export function Settings() {
                 </div>
               );
             })}
+            <label className="flex min-h-14 cursor-pointer items-center justify-between gap-4 py-2">
+              <span>{t("Угоди в русі вбік", "Sideways trades")}<span className="block text-[15px] text-soft">{t("Купувати біля нижнього краю, коли ринок стоїть. На тестах за грудень такі угоди були збиткові.", "Buy near the lower edge while the market goes nowhere. These trades lost money in the December tests.")}</span></span>
+              <input type="checkbox" role="switch" checked={sideways} onChange={(e) => setSideways(e.target.checked)} className="size-6 shrink-0 accent-violet" />
+            </label>
           </div>
-          <div className="mt-4 flex gap-3"><Button type="submit" disabled={!ok}>{t("Зберегти", "Save")}</Button><Button look="quiet" onClick={() => setText(Object.fromEntries(fields.map(([k]) => [k, String(DEFAULT_LIMITS[k])])) as Record<keyof Limits, string>)}>{t("Типові значення", "Defaults")}</Button></div>
+          <div className="mt-4 flex gap-3"><Button type="submit" disabled={!ok}>{t("Зберегти", "Save")}</Button><Button look="quiet" onClick={() => (setSideways(DEFAULT_LIMITS.sideways), setText(Object.fromEntries(fields.map(([k]) => [k, String(DEFAULT_LIMITS[k])])) as Record<NumericLimit, string>))}>{t("Типові значення", "Defaults")}</Button></div>
         </form>
         <div className="grid content-start gap-10">
           <section><h2 className={h2}>{t("Мова", "Language")}</h2><Tabs label={t("Мова", "Language")} value={lang} onChange={setLang} items={[["uk", "Українська"], ["en", "English"]]} /></section>

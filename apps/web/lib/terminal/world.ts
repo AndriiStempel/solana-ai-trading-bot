@@ -103,7 +103,7 @@ export class Recording {
       const price = this.price(tr, now);
       if (f && price) all.push({ pair: { ...tr.pair, price }, f, held: s.positions.some((p) => p.mint === tr.pair.mint), spreadPct: impact(this.depth[tr.pair.mint], "buy", 1_000, tr.pair.liq) * 100 });
     }
-    return shortlist(all, rules);
+    return shortlist(all, s.limits.sideways, rules);
   }
 
   /** Moves the paper account from one moment to the next, stopping at every point where a price path turns. */
@@ -114,7 +114,7 @@ export class Recording {
       const m = this.market(t);
       if (s.positions.length || s.closed.length) s = engine.manage(s, m);
       if (t % BAR === 0) {
-        s = engine.runCycle(s, t / BAR, "rules", s.running ? ruleProposals(this.candidates(s, t, rules), engine.equity(s, m), s.limits.maxTradeUsd, rules) : [], m, rules);
+        s = engine.runCycle(s, t / BAR, "rules", s.running ? ruleProposals(this.candidates(s, t, rules), engine.equity(s, m), s.limits, rules) : [], m, rules);
         if (s.vault && (t / BAR) % 4 === 0) s = engine.mark(s, m);
         each?.(s, t);
       }

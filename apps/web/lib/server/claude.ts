@@ -22,7 +22,7 @@ const Answer = z.object({
 export const claudeReady = () => !!process.env.ANTHROPIC_API_KEY;
 
 /** Asks Claude about the shortlist. Throws on any problem; the caller treats that as "hold". */
-export async function claudeProposals(list: Candidate[], account: { equity: number; cash: number; maxTradeUsd: number; marketRegime: string }): Promise<Proposal[]> {
+export async function claudeProposals(list: Candidate[], account: { equity: number; cash: number; maxTradeUsd: number; marketRegime: string; sideways: boolean }): Promise<Proposal[]> {
   const { system, user } = buildPrompt(list, account, "uk");
   const response = await new Anthropic().beta.messages.parse(
     {

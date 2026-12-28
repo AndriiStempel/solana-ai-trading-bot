@@ -1,6 +1,6 @@
 "use client";
 
-import { CandlestickChart, Ellipsis, List, OctagonX, Pause, Play, RotateCcw, Sparkles, ArrowLeftRight, Wallet, type LucideIcon } from "lucide-react";
+import { CandlestickChart, Ellipsis, LayoutDashboard, List, OctagonX, Pause, Play, RotateCcw, Sparkles, ArrowLeftRight, Wallet, type LucideIcon } from "lucide-react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useRef, useState, type ReactNode } from "react";
@@ -79,7 +79,7 @@ export function Shell({ children }: { children: ReactNode }) {
   const path = usePathname();
   const [more, setMore] = useState(false);
   useEffect(() => setMore(false), [path, tab]);
-  const pages: [string, string][] = [["/terminal", t("Термінал", "Terminal")], ["/account", t("Сейф", "Vault")], ["/results", t("Перевірка", "Backtest")], ["/history", t("Історія", "History")], ["/settings", t("Налаштування", "Settings")]];
+  const pages: [string, string][] = [["/overview", t("Огляд", "Overview")], ["/terminal", t("Термінал", "Terminal")], ["/account", t("Сейф", "Vault")], ["/results", t("Перевірка", "Backtest")], ["/history", t("Історія", "History")], ["/settings", t("Налаштування", "Settings")]];
   const phone: [PhoneTab, string, LucideIcon][] = [["chart", t("Графік", "Chart"), CandlestickChart], ["pairs", t("Пари", "Pairs"), List], ["ai", "AI", Sparkles], ["trades", t("Угоди", "Trades"), ArrowLeftRight]];
   const terminal = path === "/terminal";
   const value = view ? vaultValue(view) : 0;
@@ -108,10 +108,11 @@ export function Shell({ children }: { children: ReactNode }) {
         {view ? children : failed ? <p className="p-8">{t("Не вдалося завантажити запис ринку. Оновіть сторінку.", "The market recording did not load. Refresh the page.")}</p> : <div className="grid gap-4 p-6" role="status" aria-label={t("Завантаження", "Loading")}><div className="skeleton h-10 w-64" /><div className="skeleton h-[60dvh]" /></div>}
       </main>
       <nav aria-label={t("Нижнє меню", "Bottom menu")} className="fixed inset-x-0 bottom-0 z-30 border-t border-line bg-panel pb-[env(safe-area-inset-bottom)] wide:hidden">
-        {more && <div className="grid border-b border-line px-2 py-1">{pages.slice(1).map(([href, name]) => <Link key={href} href={href} onClick={() => setMore(false)} className="flex min-h-12 items-center px-3 text-lg font-semibold text-ink no-underline">{name}</Link>)}</div>}
-        <div className="grid h-16 grid-cols-5">
+        {more && <div className="grid border-b border-line px-2 py-1">{pages.slice(2).map(([href, name]) => <Link key={href} href={href} onClick={() => setMore(false)} className="flex min-h-12 items-center px-3 text-lg font-semibold text-ink no-underline">{name}</Link>)}</div>}
+        <div className="grid h-16 grid-cols-6">
+          <Link href="/overview" onClick={() => setMore(false)} aria-current={path === "/overview" ? "page" : undefined} className={cx("flex flex-col items-center justify-center gap-0.5 text-sm no-underline", path === "/overview" ? "text-peach" : "text-soft")}><LayoutDashboard size={22} aria-hidden />{t("Огляд", "Overview")}</Link>
           {phone.map(([k, name, Icon]) => <Link key={k} href="/terminal" onClick={() => (setTab(k), setMore(false), setRadar(false))} aria-current={terminal && tab === k ? "page" : undefined} className={cx("flex flex-col items-center justify-center gap-0.5 text-sm no-underline", terminal && tab === k ? "text-peach" : "text-soft")}><Icon size={22} aria-hidden />{name}</Link>)}
-          <button type="button" aria-expanded={more} onClick={() => setMore(!more)} className={cx("flex flex-col items-center justify-center gap-0.5 text-sm", !terminal ? "text-peach" : "text-soft")}><Ellipsis size={22} aria-hidden />{t("Ще", "More")}</button>
+          <button type="button" aria-expanded={more} onClick={() => setMore(!more)} className={cx("flex flex-col items-center justify-center gap-0.5 text-sm", !terminal && path !== "/overview" ? "text-peach" : "text-soft")}><Ellipsis size={22} aria-hidden />{t("Ще", "More")}</button>
         </div>
       </nav>
       <Dialogs />

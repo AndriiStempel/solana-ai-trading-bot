@@ -60,16 +60,26 @@ describe("new checks", () => {
 
 describe("two strategies", () => {
   const cheap = features({ regime: "range", deviation: -2.5, rsi: 28, mean: 1.05, score: 30 });
+  const sideways = { ...e.DEFAULT_LIMITS, sideways: true };
   const c = { pair: pair("AAA"), f: cheap, spreadPct: 0.1, held: false };
   test("a sideways market is bought at its lower edge with the average as the target", () => {
-    expect(shortlist([c])).toHaveLength(1);
-    expect(shortlist([c], OLD_RULES)).toHaveLength(0);
-    expect(ruleProposals([c], 1e4, 1e3)[0]).toMatchObject({ action: "buy", strategy: "range", take: 1.05 });
+    expect(shortlist([c], true)).toHaveLength(1);
+    expect(shortlist([c], true, OLD_RULES)).toHaveLength(0);
+    expect(ruleProposals([c], 1e4, sideways)[0]).toMatchObject({ action: "buy", strategy: "range", take: 1.05 });
     for (const regime of ["up", "down"] as const) expect(cheapInRange({ ...cheap, regime })).toBe(false);
+  });
+  test("sideways trades are off unless switched on, for the rules and for Claude", () => {
+    expect(shortlist([c], false)).toHaveLength(0);
+    expect(ruleProposals([c], 1e4, e.DEFAULT_LIMITS)[0].action).toBe("hold");
+    const m = market({ AAA: { price: 100, features: features({ regime: "range" }) } });
+    expect(failed(run(funded(), [buy("AAA", { strategy: "range" })], m))).toEqual(["regime"]);
+    expect(run({ ...funded(), limits: sideways }, [buy("AAA", { strategy: "range" })], m).positions).toHaveLength(1);
+    const { sideways: _, ...older } = e.DEFAULT_LIMITS;
+    expect(e.restore({ ...funded(), limits: older })!.limits.sideways).toBe(false);
   });
   test("a weak trend score does not close a sideways trade, a falling trend does", () => {
     const at = (f: object) => market({ AAA: { price: 100, features: features({ score: 10, ...f }) } });
-    const s = run(funded(), [buy("AAA", { strategy: "range" })], at({ regime: "range" }));
+    const s = run({ ...funded(), limits: sideways }, [buy("AAA", { strategy: "range" })], at({ regime: "range" }));
     expect(run(s, [], at({ regime: "range" }), 2).positions).toHaveLength(1);
     expect(run(s, [], at({ regime: "down" }), 2).closed[0].reason).toBe("signal");
   });

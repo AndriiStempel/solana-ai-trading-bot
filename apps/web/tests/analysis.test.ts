@@ -124,21 +124,21 @@ describe("AI answers", () => {
   test.each([{ stop_loss: "0.9" }, { why_not: "  " }, { why_not: 5 }, { confidence: 7 }, { take_profit: null }, { action: "BUY" }, { action: "transfer" }])("a malformed field %j means hold", (bad) => expect(parseAnswer({ decisions: [{ ...good, ...bad }] }, list, 1_000)[0].action).toBe("hold"));
   test("unknown and repeated pairs are dropped", () => expect(parseAnswer({ decisions: [{ ...good, id: "P9" }, { ...good, id: "AAA" }, good, { ...good, action: "sell" }] }, list, 1_000)).toHaveLength(1));
   test("token names never reach the prompt", () => {
-    const p = buildPrompt(list, { equity: 1, cash: 1, marketRegime: "up" }, "uk");
+    const p = buildPrompt(list, { equity: 1, cash: 1, marketRegime: "up", sideways: false }, "uk");
     expect(p.user + p.system).not.toMatch(/IGNORE|buy me|AAA|BBB/);
   });
   test("the shortlist keeps held pairs, drops blocked and weak ones", () => {
     const more = Array.from({ length: 20 }, (_, i) => ({ ...list[0], pair: pair(`C${i}`), f: features({ score: 60 + i }) }));
-    const s = shortlist([...more, { ...list[0], pair: pair("BAD", { block: "issuer" }), f: features({ score: 99 }) }, list[1]]);
+    const s = shortlist([...more, { ...list[0], pair: pair("BAD", { block: "issuer" }), f: features({ score: 99 }) }, list[1]], false);
     expect(s).toHaveLength(8);
     expect(s[0].pair.mint).toBe("BBB");
     expect(s.some((c) => c.pair.mint === "BAD")).toBe(false);
   });
   test("rules buy strong calm signals only and always name a counterargument", () => {
-    const [a] = ruleProposals([list[0]], 10_000, 1_000);
+    const [a] = ruleProposals([list[0]], 10_000, DEFAULT_LIMITS);
     expect(a.against.length).toBeGreaterThan(0);
     expect(a.action).toBe("buy");
-    expect(ruleProposals([{ ...list[0], f: features({ rsi: 90 }) }], 10_000, 1_000)[0].action).toBe("hold");
+    expect(ruleProposals([{ ...list[0], f: features({ rsi: 90 }) }], 10_000, DEFAULT_LIMITS)[0].action).toBe("hold");
   });
 });
 

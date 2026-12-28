@@ -3,7 +3,7 @@ import { claudeProposals } from "@/lib/server/claude";
 import { features, pair } from "./helpers";
 
 const list = [{ pair: pair("AAA", { sym: "SECRET-NAME" }), f: features(), spreadPct: 0.1, held: false }];
-const account = { equity: 5_000, cash: 5_000, maxTradeUsd: 1_000, marketRegime: "up" };
+const account = { equity: 5_000, cash: 5_000, maxTradeUsd: 1_000, marketRegime: "up", sideways: false };
 const decision = { id: "P1", action: "buy", stop_loss: 0.97, take_profit: 1.06, confidence: 0.7, why: "Тренд 1 ATR.", why_not: "Рух уже розігрітий.", invalidation: "Нижче VWAP." };
 const reply = (text: string, stop_reason = "end_turn") => {
   const calls: Request[] = [];

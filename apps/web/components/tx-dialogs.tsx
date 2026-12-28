@@ -127,12 +127,12 @@ function MoneyFlow({ kind, view }: { kind: "deposit" | "withdraw"; view: View })
 }
 
 function WalletBody() {
-  const { t, lang, linked, link, unlink, refreshBalance, onlyReplay } = useStore();
+  const { t, lang, linked, link, unlink, refreshBalance, framed } = useStore();
   const [, again] = useState(0);
   const [error, setError] = useState(false);
   const [busy, setBusy] = useState("");
   useEffect(() => onWallets(() => again((n) => n + 1)), []);
-  if (onlyReplay) return <p className="m-0">{t("Це демо відкрите у вікні, куди гаманці не мають доступу. Підключення Phantom працює в застосунку, який ви запускаєте в себе: інструкція є в README.", "This demo runs inside a frame that wallets cannot reach. Phantom connects in the app you run yourself: the README explains how.")}</p>;
+  if (framed) return <p className="m-0">{t("У цьому демо Phantom не відкриється: сторінка працює всередині Claude, а гаманець бачить лише сайти з власною адресою. На розміщеному сайті ця кнопка відкриє Phantom.", "Phantom cannot open in this demo: the page runs inside Claude, and a wallet only sees sites with their own address. On the hosted site this button opens Phantom.")}</p>;
   if (linked) {
     const { balance, address, failed } = linked;
     return (

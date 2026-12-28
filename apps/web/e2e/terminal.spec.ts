@@ -1,6 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 
-const PAGES = ["/", "/terminal", "/account", "/results", "/history", "/settings"];
+const PAGES = ["/", "/overview", "/terminal", "/account", "/results", "/history", "/settings"];
 const phone = (page: Page) => page.viewportSize()!.width < 1100;
 const dialog = (page: Page) => page.getByRole("dialog");
 const amount = (text: string) => Number(text.replace(/[^\d,]/g, "").replace(",", "."));
@@ -120,6 +120,13 @@ test("ліміти перевіряються і зберігаються", asyn
   await expect(page.getByText("Ліміти збережено.")).toBeVisible();
   await page.reload();
   await expect(page.getByLabel("Найбільша угода")).toHaveValue("250");
+  const sideways = page.getByRole("switch", { name: /Угоди в русі вбік/ });
+  await expect(sideways).not.toBeChecked();
+  await sideways.check();
+  await page.getByRole("button", { name: "Зберегти" }).click();
+  await expect(page.getByText("Ліміти збережено.")).toBeVisible();
+  await page.reload();
+  await expect(sideways).toBeChecked();
 });
 
 test("перевірка на історії показує бота поруч з утриманням SOL", async ({ page }) => {
@@ -127,8 +134,10 @@ test("перевірка на історії показує бота поруч 
   await expect(page.getByText("Просто тримати SOL")).toBeVisible();
   await expect(page.getByRole("heading", { level: 1 })).toContainText(/Бот (випередив|відстав від) утримання SOL/);
   for (const name of ["До і після", "Звідки взявся результат", "Що дає кожна зміна окремо"]) await expect(page.getByRole("heading", { name })).toBeVisible();
-  await page.getByRole("button", { name: "Тиждень запису" }).click();
-  await expect(page.getByRole("button", { name: "Тиждень запису" })).toHaveAttribute("aria-pressed", "true");
+  const spans = page.getByRole("button", { name: /\d+ .+ – \d+/ });
+  await expect(spans).toHaveCount(3);
+  await spans.last().click();
+  await expect(spans.last()).toHaveAttribute("aria-pressed", "true");
   await expect(page.getByText(/Токени, що тим часом згасли/)).toBeVisible();
 });
 
@@ -192,4 +201,21 @@ test("сейф показує стрес-тест, а журнал аргуме�
   await page.getByRole("listitem").filter({ hasText: "Купив" }).first().getByRole("button").click();
   await expect(page.getByText("Проти:").first()).toBeVisible();
   await expect(page.getByText(/збиток до/).first()).toBeVisible();
+});
+
+test("огляд: період змінює прибуток, угода веде на графік, гаманець під рукою", async ({ page }) => {
+  await page.goto("/overview");
+  await page.getByRole("button", { name: "Пауза запису" }).click();
+  const profit = page.getByTestId("profit");
+  await expect(profit).toContainText("$");
+  const all = await profit.innerText();
+  await page.getByRole("button", { name: "1Д", exact: true }).click();
+  await expect(profit).not.toHaveText(all);
+  await page.getByRole("main").getByRole("button", { name: /Підключити гаманець/ }).click();
+  await expect(dialog(page)).toContainText("Гаманець Solana");
+  await page.keyboard.press("Escape");
+  const deals = page.getByRole("region", { name: "Закриті угоди" }).getByRole("listitem");
+  await expect(deals).toHaveCount(6);
+  await deals.first().getByRole("link").click();
+  await expect(page).toHaveURL(/terminal/);
 });

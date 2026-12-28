@@ -123,7 +123,7 @@ export class ReplayBackend implements Backend {
     this.changed();
     try {
       const m = this.rec.market(this.now);
-      const { system, user } = buildPrompt(list, { equity: engine.equity(this.state, m), cash: this.state.vault?.USDC ?? 0, marketRegime: m.regime ?? "unknown" }, lang);
+      const { system, user } = buildPrompt(list, { equity: engine.equity(this.state, m), cash: this.state.vault?.USDC ?? 0, marketRegime: m.regime ?? "unknown", sideways: this.state.limits.sideways }, lang);
       const answer = parseAnswer(await send(`${system}\n\nAnswer with JSON only, in this shape:\n${ANSWER_SHAPE}\n\nData:\n${user}`), list, this.state.limits.maxTradeUsd);
       /* A half step sits between two scheduled cycles, so the next one still runs. */
       const cycle = Math.max(this.state.lastCycle, Math.floor(this.now / BAR)) + 0.001;
