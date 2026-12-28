@@ -42,7 +42,7 @@ export function Results() {
 
   return (
     <Page title={title}>
-      <p className="mt-0 max-w-[72ch] text-lg text-soft">{t(`Угоди в русі вбік вимкнено, бо вони були збиткові в обох грудневих періодах. Тому чесна перевірка поточного бота лише одна: ${dates(x.after.november)}, цих даних він раніше не бачив. Старт $10 000, Claude участі не брав.`, `Sideways trades are off because they lost money in both December spans. So only one span tests the current bot fairly: ${dates(x.after.november)}, which it had not seen before. Start of $10,000; Claude took no part.`)}</p>
+      <p className="mt-0 max-w-[72ch] text-lg text-soft">{t(`Чесна перевірка поточного бота лише одна: ${dates(x.after.november)}. Правила зафіксовано до того, як бот побачив ці дані. Обидва грудневі періоди вже вплинули на вибір правил, тому їм вірити менше. Старт $10 000, Claude участі не брав.`, `Only one span tests the current bot fairly: ${dates(x.after.november)}. The rules were fixed before the bot saw that data. Both December spans already shaped the rules, so they count for less. Start of $10,000; Claude took no part.`)}</p>
       <Tabs className="border-b border-line" label={t("Період", "Period")} value={span} onChange={setSpan} items={SPANS.map((k) => [k, dates(x.after[k])])} />
       <div className="my-6 flex flex-wrap gap-x-14 gap-y-4">
         {([[t("Після змін", "After the changes"), after.ret], [t("До змін", "Before"), before.ret], [t("Просто тримати SOL", "Simply holding SOL"), after.hold]] as const).map(([k, v]) => <div key={k}><div className="text-soft">{k}</div><div className={cx("num display text-[clamp(30px,4.4vw,48px)] leading-tight", tone(v))}>{signedPct(lang, v)}</div></div>)}

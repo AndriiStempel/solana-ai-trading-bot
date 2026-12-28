@@ -1,6 +1,6 @@
 // Compares the first rules with the new ones and writes public/experiment.json.
 // "week" is the recording the first rules were judged on, "december" the three weeks before it. Sideways trades were
-// switched off because of those two, so only "november" is a fair test of that choice.
+// switched off because of those two, so only "november" is a fair test of that choice. It has now been used too.
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { DEFAULT_LIMITS } from "../lib/terminal/engine";
 import { luck, type Experiment, type Outcome, type Span } from "../lib/terminal/experiment";

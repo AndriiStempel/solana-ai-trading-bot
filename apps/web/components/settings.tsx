@@ -5,7 +5,7 @@ import { num, parseAmount } from "@/lib/format";
 import { ReplayBackend } from "@/lib/client/replay";
 import { DEFAULT_LIMITS, LIMIT_RANGE, type Limits, type NumericLimit } from "@/lib/terminal/engine";
 import { useStore } from "./providers";
-import { Button, cx, Page, Tabs } from "./ui";
+import { Button, cx, Page, Switch, Tabs } from "./ui";
 
 export function Settings() {
   const { t, lang, setLang, view, act, say, source, setSource, onlyReplay, backend } = useStore();
@@ -36,10 +36,7 @@ export function Settings() {
                 </div>
               );
             })}
-            <label className="flex min-h-14 cursor-pointer items-center justify-between gap-4 py-2">
-              <span>{t("Угоди в русі вбік", "Sideways trades")}<span className="block text-[15px] text-soft">{t("Купувати біля нижнього краю, коли ринок стоїть. На тестах за грудень такі угоди були збиткові.", "Buy near the lower edge while the market goes nowhere. These trades lost money in the December tests.")}</span></span>
-              <input type="checkbox" role="switch" checked={sideways} onChange={(e) => setSideways(e.target.checked)} className="size-6 shrink-0 accent-violet" />
-            </label>
+            <Switch checked={sideways} onChange={setSideways} label={t("Угоди в русі вбік", "Sideways trades")} hint={t("Купувати біля нижнього краю, коли ринок стоїть. Самі угоди були збиткові, але загальний результат від них то кращав, то гіршав.", "Buy near the lower edge while the market goes nowhere. The trades themselves lost money, yet the overall result was sometimes better and sometimes worse with them.")} />
           </div>
           <div className="mt-4 flex gap-3"><Button type="submit" disabled={!ok}>{t("Зберегти", "Save")}</Button><Button look="quiet" onClick={() => (setSideways(DEFAULT_LIMITS.sideways), setText(Object.fromEntries(fields.map(([k]) => [k, String(DEFAULT_LIMITS[k])])) as Record<NumericLimit, string>))}>{t("Типові значення", "Defaults")}</Button></div>
         </form>

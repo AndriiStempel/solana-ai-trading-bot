@@ -26,7 +26,7 @@ export type Limits = {
   /** Open positions of one kind, such as memecoins. */
   maxPerKind: number;
   maxTradesPerDay: number;
-  /** Also buy the lower edge of a sideways market. Off by default: these trades lost money in both December tests. */
+  /** Also buy the lower edge of a sideways market. Off by default: these trades lost money in every test, though the total was not always better without them. */
   sideways: boolean;
 };
 export type NumericLimit = Exclude<keyof Limits, "sideways">;
