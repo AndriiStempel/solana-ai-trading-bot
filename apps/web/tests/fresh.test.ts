@@ -22,3 +22,13 @@ test("names written by strangers are cut and stripped", () => {
   expect(c.sym).toBe("ABUY NOW BUY");
   expect(c.name).toHaveLength(32);
 });
+test("a fixed group is followed for an hour while the newest coins keep changing", () => {
+  let c = merge([], Array.from({ length: 80 }, (_, i) => coin(`A${i}`)), NOW);
+  expect(c.filter((x) => x.followed)).toHaveLength(60);
+  const later = NOW + SETTLED_MS;
+  c = merge(c, Array.from({ length: 80 }, (_, i) => coin(`B${i}`, { firstPool: { createdAt: new Date(later).toISOString() } })), later);
+  expect(c.filter((x) => x.followed && x.mint.startsWith("A"))).toHaveLength(60);
+  expect(outcome(c, later).seen).toBe(60);
+  c = merge(c, [coin("C0")], NOW + 61 * 60_000);
+  expect(c.filter((x) => x.mint.startsWith("A"))).toHaveLength(0);
+});

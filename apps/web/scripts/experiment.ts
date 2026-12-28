@@ -1,9 +1,10 @@
 // Compares the first rules with the new ones and writes public/experiment.json.
 // "week" is the recording the first rules were judged on, "december" the three weeks before it. Sideways trades were
 // switched off because of those two, so only "november" is a fair test of that choice. It has now been used too.
+// The bold style came last of all, with its thresholds fixed before its first run.
 // The limit of 18 positions came after all three, so none of them is a fair test of it.
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
-import { DEFAULT_LIMITS, SIX_LIMITS, type Limits } from "../lib/terminal/engine";
+import { BOLD_LIMITS, DEFAULT_LIMITS, SIX_LIMITS, type Limits } from "../lib/terminal/engine";
 import { luck, quality, type Experiment, type Quality, type Outcome, type Span } from "../lib/terminal/experiment";
 import { atrPct, ema, macd, rsi } from "../lib/terminal/indicators";
 import { review } from "../lib/terminal/review";
@@ -44,7 +45,7 @@ const each = <T>(f: (rec: Recording) => T) => ({ november: f(spans.november), de
 const all = (rules: Rules, limits = SIX_LIMITS) => each((rec) => run(rec, rules, limits));
 const sideways = { ...SIX_LIMITS, sideways: true };
 const out: Experiment = {
-  made: Date.now(), pairs: spans.november.tracks.size, before: all(OLD_RULES), after: all(RULES, DEFAULT_LIMITS), unguarded: all(UNGUARDED, DEFAULT_LIMITS), six: all(UNGUARDED), sideways: all(UNGUARDED, sideways),
+  made: Date.now(), pairs: spans.november.tracks.size, before: all(OLD_RULES), after: all(RULES, DEFAULT_LIMITS), bold: all(RULES, BOLD_LIMITS), unguarded: all(UNGUARDED, DEFAULT_LIMITS), six: all(UNGUARDED), sideways: all(UNGUARDED, sideways),
   single: Object.fromEntries(names.map((n) => [n, each((rec) => run(rec, { ...OLD_RULES, [n]: true }, sideways).ret)])) as Experiment["single"],
 };
 writeFileSync("public/experiment.json", JSON.stringify(out));
@@ -57,7 +58,7 @@ const candles = [...spans.week.tracks.values()].filter((x) => x.bars.length > 30
 writeFileSync("dist/verify.json", JSON.stringify({ runs, candles }));
 
 const pct = (x: number) => `${(x * 100).toFixed(2)}%`;
-for (const k of ["november", "december", "week"] as const) for (const w of ["before", "sideways", "six", "unguarded", "after"] as const) {
+for (const k of ["november", "december", "week"] as const) for (const w of ["before", "sideways", "six", "unguarded", "after", "bold"] as const) {
   const r = out[w][k];
   console.log(k, w, pct(r.ret), "SOL", pct(r.hold), "drawdown", pct(r.drawdown), `${r.wins}/${r.trades}`, "costs", r.costs.toFixed(0), JSON.stringify(r.strategies), "luck", r.luck.join(), new Date(r.from).toISOString(), new Date(r.to).toISOString());
 }

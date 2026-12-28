@@ -59,8 +59,7 @@ export class BrowserBackend implements Backend {
     const old = this.load();
     this.state = old?.state ?? engine.emptyState();
     this.seen = old?.seen ?? Date.now();
-    this.resumes = newVisit() && !!this.state.vault;
-    if (this.resumes) this.state = { ...this.state, running: true };
+    this.resumes = newVisit() && !!this.state.vault && this.state.running;
     this.feed.known = new Set(Object.values(POOLS));
     try {
       for (const [mint, p] of Object.entries(JSON.parse(localStorage.getItem(BARS) ?? "{}") as Record<string, ReturnType<typeof pack>>)) this.feed.setBars(mint, unpack(p));
@@ -83,7 +82,7 @@ export class BrowserBackend implements Backend {
     this.every(15_000, "scan", () => this.lab.scan());
     this.every(20_000, "lab", () => this.lab.watch());
     this.every(300_000, "mark", async () => {
-      if (this.state.vault && this.priced() && this.missed === null) this.commit(engine.mark(this.state, this.feed.market()));
+      if (this.state.vault && this.priced() && this.missed === null && this.held().every((m) => this.feed.price.has(m))) this.commit(engine.mark(this.state, this.feed.market()));
     });
     this.every(60_000, "save", async () => this.saveAll());
     this.every(2_000, "view", async () => this.changed());
@@ -109,7 +108,10 @@ export class BrowserBackend implements Backend {
   private load(): Saved | null {
     try {
       const v = JSON.parse(localStorage.getItem(KEY) ?? "null") as Saved | null;
-      const state = v && engine.restore(v.state);
+      if (!v) return null;
+      let state = engine.restore(v.state);
+      /* Accounts from before the choice of style get the bold one, as the owner asked. The style is named on screen and can be changed. */
+      if (state && v.state.limits?.bold === undefined) state = { ...state, limits: engine.styled(state.limits, true) };
       return state && Number.isFinite(v.seen) ? { state, seen: Math.min(v.seen, Date.now()) } : null;
     } catch {
       return null;
@@ -119,7 +121,7 @@ export class BrowserBackend implements Backend {
     if (this.gone) return;
     try {
       const { state } = this;
-      localStorage.setItem(KEY, JSON.stringify({ state: { ...state, equity: state.equity.slice(-1_000), decisions: state.decisions.slice(0, 120), closed: state.closed.slice(0, 500) }, seen: this.missed ?? this.seen } satisfies Saved));
+      localStorage.setItem(KEY, JSON.stringify({ state: { ...state, equity: engine.thin(state.equity, Date.now()), decisions: state.decisions.slice(0, 120), closed: state.closed.slice(0, 500) }, seen: this.missed ?? this.seen } satisfies Saved));
     } catch {
       /* Private mode or a full quota: the bot works, it only forgets on reload. */
     }
@@ -148,7 +150,7 @@ export class BrowserBackend implements Backend {
   private async refreshPairs() {
     const res = await fetch("/api/pairs");
     if (!res.ok) throw new Error(`pairs answered ${res.status}`);
-    this.feed.setPairs((await res.json()) as Pair[], this.held(), false);
+    await this.feed.renew((await res.json()) as Pair[], this.held(), false);
     this.listed = Date.now();
     this.changed();
     await this.prices(this.feed.pairs.map((p) => p.mint));
@@ -166,7 +168,8 @@ export class BrowserBackend implements Backend {
 
   /** After a break, open trades wait for the candles of the gap, so these come first. */
   private urgent() {
-    const next = this.missed === null ? undefined : [...this.held(), SOL_MINT].find((m) => !this.upToDate(m));
+    const late = !!this.tail && Date.now() >= this.tail.bar + BAR + 35_000;
+    const next = this.missed === null && !late ? undefined : [...this.held(), SOL_MINT].find((m) => !this.upToDate(m));
     if (next) this.feed.want(next);
   }
   private async history() {
@@ -212,9 +215,21 @@ export class BrowserBackend implements Backend {
       if (this.state.positions.length && ![...this.held(), SOL_MINT].every(this.upToDate)) return;
       const from = this.missed;
       this.missed = null;
+      /* The candle still open now hides what happened in it before the return. It is read once it closes. */
+      if (this.state.positions.length) this.tail = { bar: Math.floor(now / BAR) * BAR, levels: this.state.positions.map(({ id, mint, stop, take }) => ({ id, mint, stop, take })) };
       if (this.state.positions.length) this.commit(catchUp(this.state, this.feed, from));
     }
     this.commit(engine.manage(this.state, this.feed.market()));
+    this.closeTail(now);
+  }
+  private tail: { bar: number; levels: { id: string; mint: string; stop: number; take: number }[] } | null = null;
+  private closeTail(now: number) {
+    const { tail } = this;
+    if (!tail || now < tail.bar + BAR + 35_000) return;
+    const open = tail.levels.filter((l) => this.state.positions.some((p) => p.id === l.id));
+    if (!open.every((l) => this.upToDate(l.mint))) return;
+    this.tail = null;
+    this.commit(checkTail(this.state, this.feed.market(), open, (mint) => this.feed.tracks.get(mint)?.bars.find((b) => b.t === tail.bar)));
   }
 
   /** Every quarter hour, half a minute after the candle closes, so that each pair has a price from the new one. */
@@ -285,10 +300,10 @@ export class BrowserBackend implements Backend {
   }
 
   /** Opens the visitor's account at the current price. Its history begins at this moment. */
-  begin(amount: number) {
+  begin(amount: number, bold = true) {
     if (this.gone || this.state.vault || !this.priced() || !(amount >= START_RANGE[0] && amount <= START_RANGE[1])) throw new Error("not ready");
     const m = this.feed.market();
-    this.commit({ ...engine.deposit({ ...engine.emptyState(), limits: this.state.limits }, "USDC", amount, m), running: true, lastCycle: Math.floor(m.now / BAR) });
+    this.commit({ ...engine.deposit({ ...engine.emptyState(), limits: engine.styled(this.state.limits, bold) }, "USDC", amount, m), running: true, lastCycle: Math.floor(m.now / BAR) });
     this.look();
   }
 
@@ -345,4 +360,15 @@ export function catchUp(s: engine.State, feed: Pick<Feed, "pairs" | "tracks">, f
   if (!pairs.some((p) => p.mint === SOL_MINT)) return s;
   const rec = new Recording(build(now, pairs, Object.fromEntries(pairs.map((p) => [p.mint, feed.tracks.get(p.mint)!.bars])), {}, {}, 1_000));
   return { ...rec.advance({ ...s, running: false }, from, rec.end), running: s.running };
+}
+
+/** Closes positions whose stop or target, as it stood on return, was touched inside a candle that has now closed. If both were, the stop counts. */
+export function checkTail(s: engine.State, m: engine.Market, levels: { id: string; mint: string; stop: number; take: number }[], candle: (mint: string) => Candle | undefined): engine.State {
+  return levels.reduce((a, l) => {
+    const c = candle(l.mint);
+    const hit = !c ? null : c.l <= l.stop ? (["stop", l.stop] as const) : c.h >= l.take ? (["take", l.take] as const) : null;
+    if (!hit) return a;
+    const at: engine.Market = { ...m, quote: (mint) => { const q = m.quote(mint); return q && mint === l.mint ? { ...q, price: hit[1] } : q; } };
+    return engine.closePosition(a, l.id, at, hit[0]);
+  }, s);
 }

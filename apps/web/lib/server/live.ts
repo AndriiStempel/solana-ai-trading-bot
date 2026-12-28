@@ -79,7 +79,7 @@ class Live {
   }
 
   private async refreshPairs() {
-    this.feed.setPairs(await fetchPairs(), this.state.positions.map((p) => p.mint));
+    await this.feed.renew(await fetchPairs(), this.state.positions.map((p) => p.mint));
     if (await this.feed.findPools()) save("pools", this.feed.pools);
   }
 

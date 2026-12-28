@@ -51,3 +51,5 @@ export const time = (lang: Lang, t: number, seconds = false) => df(lang, { hour:
 export const short = (address: string) => `${address.slice(0, 4)}…${address.slice(-4)}`;
 /** Labels for the two ends of a time axis: hours when both fall on one day, dates otherwise. */
 export const ends = (lang: Lang, a: number, b: number): [string, string] => (day(lang, a) === day(lang, b) ? [time(lang, a), time(lang, b)] : [day(lang, a), day(lang, b)]);
+/** Ukrainian noun form for a whole number: 1 угода, 2 угоди, 5 угод. */
+export const plural = (n: number, one: string, few: string, many: string) => ({ one, few }[new Intl.PluralRules("uk").select(n) as "one" | "few"] ?? many);

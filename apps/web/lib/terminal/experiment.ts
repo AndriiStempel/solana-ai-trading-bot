@@ -20,7 +20,7 @@ export type Outcome = { from: number; to: number; ret: number; hold: number; dra
 export type Span = "november" | "december" | "week";
 type Spans<T> = Record<Span, T>;
 /** Result of scripts/experiment.ts, shown on the backtest page. */
-export type Experiment = { made: number; pairs: number; before: Spans<Outcome>; /** The rules and limits the bot uses now. */ after: Spans<Outcome>; /** The same without the rest after losses. */ unguarded: Spans<Outcome>; /** That with at most 6 positions. */ six: Spans<Outcome>; /** The same rules with sideways trades on. */ sideways: Spans<Outcome>; single: Record<keyof Rules, Spans<number>> };
+export type Experiment = { made: number; pairs: number; before: Spans<Outcome>; /** The careful style. */ after: Spans<Outcome>; /** The bold style, which new accounts start with. */ bold: Spans<Outcome>; /** The same without the rest after losses. */ unguarded: Spans<Outcome>; /** That with at most 6 positions. */ six: Spans<Outcome>; /** The same rules with sideways trades on. */ sideways: Spans<Outcome>; single: Record<keyof Rules, Spans<number>> };
 
 /** How far the total could have moved by luck alone, from 4,000 random redraws of the same trades. The seed is fixed. */
 export function luck(closed: Closed[]): [number, number] {

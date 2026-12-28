@@ -6,7 +6,7 @@ import { analyse, BAR, WARMUP, type Features } from "../terminal/signals";
 import type { Candle, Depth, Pair } from "../terminal/types";
 import { SOL_MINT, type Row } from "../terminal/world";
 import { fetchBusiestPool, fetchCandles, fetchTopPools, geckoBacklog } from "./gecko";
-import { fetchDepth, fetchPrices } from "./jupiter";
+import { fetchDepth, fetchPrices, fetchTokens, toPair } from "./jupiter";
 
 type Track = { bars: Candle[]; feats: (Features | null)[]; form: Candle | null };
 
@@ -28,11 +28,17 @@ export class Feed {
   setPairs(list: Pair[], held: string[] = [], priced = true) {
     const now = Date.now();
     this.pairs = [...list, ...this.pairs.filter((p) => held.includes(p.mint) && !list.some((x) => x.mint === p.mint))];
-    if (priced) for (const p of list) this.tick(p.mint, p.price, now);
+    if (priced) for (const p of list) if (p.price) this.tick(p.mint, p.price, now);
     const tradable = this.pairs.filter((p) => !p.block);
     /* Trades need a rising pair, so those are worth knowing first. SOL sets the mood for all others. */
     const wanted = (p: Pair) => (p.mint === SOL_MINT ? 1e9 : held.includes(p.mint) ? 1e8 : p.ch24h + 2 * p.ch1h);
     this.queue = [...tradable.sort((a, b) => wanted(b) - wanted(a)), ...this.pairs.filter((p) => p.block)].map((p) => p.mint).filter((m) => this.needsHistory(m));
+  }
+  /** The same, but a pair with an open position that is no longer in the list is asked for by itself, so its price and liquidity stay current. */
+  async renew(list: Pair[], held: string[], priced = true) {
+    const gone = held.filter((m) => !list.some((p) => p.mint === m));
+    const own = gone.length ? (await fetchTokens(gone)).filter((t) => gone.includes(t.id)).map(toPair) : [];
+    this.setPairs([...list, ...own], held, priced);
   }
   /** Tradable pairs still without candles. */
   get pending() {

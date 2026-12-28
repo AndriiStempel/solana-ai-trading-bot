@@ -12,6 +12,7 @@ test.beforeEach(async ({ page }) => {
 async function emptyAccount(page: Page) {
   await page.goto("/settings");
   await page.getByRole("button", { name: "Порожній рахунок" }).click();
+  await page.getByRole("button", { name: "Стерти все?" }).click();
   await page.goto("/account");
 }
 /** The default account starts with no trades. This one has traded the whole recorded week. */
@@ -157,7 +158,7 @@ test("перевірка на історії показує бота поруч 
   await page.goto("/results");
   await expect(page.getByText("Просто тримати SOL")).toBeVisible();
   await expect(page.getByRole("heading", { level: 1 })).toContainText(/Бот (випередив|відстав від) утримання SOL/);
-  for (const name of ["До і після", "Звідки взявся результат", "Що дає кожна зміна окремо"]) await expect(page.getByRole("heading", { name })).toBeVisible();
+  for (const name of ["Стилі й перші правила", "Звідки взявся результат", "Що дає кожна зміна окремо"]) await expect(page.getByRole("heading", { name })).toBeVisible();
   const spans = page.getByRole("button", { name: /\d+ .+ – \d+/ });
   await expect(spans).toHaveCount(3);
   await spans.last().click();
@@ -169,7 +170,7 @@ test("перевірка на історії показує бота поруч 
 test("менше руху: сторінка показує той самий стан без анімації", async ({ page }) => {
   await page.emulateMedia({ reducedMotion: "reduce" });
   await page.goto("/terminal");
-  if (phone(page)) await page.getByRole("link", { name: "AI", exact: true }).click();
+  if (phone(page)) await page.getByRole("link", { name: "Бот", exact: true }).click();
   await expect(page.getByTestId("phase")).toBeVisible();
   await page.getByRole("button", { name: "Пауза запису" }).click();
   await page.waitForTimeout(1200);
@@ -294,7 +295,7 @@ test("розміри панелей: тягнуться, згортаються,
   };
   await drag("Висота панелі угод", 0, 50);
   await expect.poll(async () => (await size()).height).toBeCloseTo(start.height + 50, 0);
-  await drag("Ширина панелі AI", 60, 0);
+  await drag("Ширина панелі бота", 60, 0);
   await expect.poll(async () => (await size()).width).toBeCloseTo(start.width + 60, 0);
   await drag("Ширина списку пар", -260, 0);
   await expect(page.getByTestId("pairs")).toBeHidden();
@@ -304,6 +305,23 @@ test("розміри панелей: тягнуться, згортаються,
   await expect.poll(async () => (await size()).width).toBeCloseTo(wide.width, 0);
   await page.getByRole("separator", { name: "Ширина списку пар" }).press("Enter");
   await expect(page.getByTestId("pairs")).toBeVisible();
-  for (const name of ["Ширина панелі AI", "Висота панелі угод"]) await page.getByRole("separator", { name }).dblclick();
+  for (const name of ["Ширина панелі бота", "Висота панелі угод"]) await page.getByRole("separator", { name }).dblclick();
   await expect.poll(size).toEqual(start);
+});
+
+test("структура ринку вмикається на графіку, стиль зберігається в налаштуваннях", async ({ page }) => {
+  await page.goto("/terminal");
+  const smc = page.getByRole("button", { name: "SMC", exact: true });
+  await smc.click();
+  await expect(smc).toHaveAttribute("aria-pressed", "true");
+  if (phone(page)) await page.getByRole("link", { name: "Бот", exact: true }).click();
+  await expect(page.getByRole("heading", { name: "Структура ринку" })).toBeVisible();
+  await page.goto("/settings");
+  const style = page.getByRole("switch", { name: /Сміливий стиль/ });
+  await expect(style).toHaveAttribute("aria-checked", "false");
+  await style.click();
+  await expect(page.getByLabel("Угод на день")).toHaveValue("48");
+  await page.getByRole("button", { name: "Зберегти" }).click();
+  await page.reload();
+  await expect(style).toHaveAttribute("aria-checked", "true");
 });

@@ -1,32 +1,35 @@
 "use client";
 
-import { CandlestickSeries, ColorType, createChart, createSeriesMarkers, CrosshairMode, HistogramSeries, LineSeries, LineStyle, type IChartApi, type IPriceLine, type ISeriesApi, type ISeriesMarkersPluginApi, type ISeriesPrimitive, type SeriesAttachedParameter, type Time, type UTCTimestamp } from "lightweight-charts";
+import { CandlestickSeries, ColorType, createChart, createSeriesMarkers, CrosshairMode, HistogramSeries, LineSeries, LineStyle, type IChartApi, type IPriceLine, type ISeriesApi, type ISeriesMarkersPluginApi, type ISeriesPrimitive, type SeriesAttachedParameter, type SeriesMarker, type Time, type UTCTimestamp } from "lightweight-charts";
 import { useEffect, useMemo, useRef } from "react";
 import { TF_MS, type Tf } from "@/lib/client/backend";
 import { price as fmt, time as clock, dateTime, day } from "@/lib/format";
 import type { Closed, Position } from "@/lib/terminal/engine";
 import { ema, macd, rsi, vwap } from "@/lib/terminal/indicators";
-import { levels, zones, type Zone } from "@/lib/terminal/levels";
+import { levels, zones } from "@/lib/terminal/levels";
+import { structure } from "@/lib/terminal/structure";
 import type { Candle } from "@/lib/terminal/types";
 import { useStore } from "./providers";
 
-export type Tools = { ema: boolean; vwap: boolean; rsi: boolean; macd: boolean; ai: boolean };
+export type Tools = { ema: boolean; vwap: boolean; rsi: boolean; macd: boolean; ai: boolean; smc: boolean };
 export type Idea = { entry: number; stop: number; take: number } | null;
 
 const C = { up: "#3ddc97", down: "#ff6480", peach: "#ffb48c", violet: "#a084ff", ink: "#f3eae0", mute: "#988b9f", line: "#271f32", blue: "#6fb7ff" };
 const at = (c: Candle) => (c.t / 1000) as UTCTimestamp;
 
-/** Price bands painted behind the candles across the whole width. */
+/** A band with a time starts at that candle; one without spans the whole width. */
+type Band = { from: number; to: number; time?: UTCTimestamp; color: string };
+/** Price bands painted behind the candles. */
 class Bands implements ISeriesPrimitive<Time> {
   private api: SeriesAttachedParameter<Time> | null = null;
-  private zones: Zone[] = [];
+  private zones: Band[] = [];
   attached(p: SeriesAttachedParameter<Time>) {
     this.api = p;
   }
   detached() {
     this.api = null;
   }
-  set(z: Zone[]) {
+  set(z: Band[]) {
     this.zones = z;
     this.api?.requestUpdate();
   }
@@ -40,8 +43,9 @@ class Bands implements ISeriesPrimitive<Time> {
               const a = this.api?.series.priceToCoordinate(z.to);
               const b = this.api?.series.priceToCoordinate(z.from);
               if (a == null || b == null) continue;
-              g.fillStyle = "rgba(255,180,140,.10)";
-              g.fillRect(0, a, mediaSize.width, Math.max(2, b - a));
+              const x = z.time === undefined ? 0 : Math.max(0, this.api?.chart.timeScale().timeToCoordinate(z.time) ?? 0);
+              g.fillStyle = z.color;
+              g.fillRect(x, a, mediaSize.width - x, Math.max(2, b - a));
             }
           }),
       }),
@@ -118,7 +122,7 @@ export function Chart({ id, bars, tf, tools, position, closed, idea }: { id: str
   }, [bars, tf]);
   const lastClosed = bars[bars.length - 2]?.t;
   /* Levels come from closed bars, so they do not twitch with every tick. */
-  const drawn = useMemo(() => ({ levels: levels(bars.slice(0, -1)), zones: zones(bars.slice(0, -1)) }), [id, tf, lastClosed, bars.length]); // eslint-disable-line react-hooks/exhaustive-deps
+  const drawn = useMemo(() => ({ levels: levels(bars.slice(0, -1)), zones: zones(bars.slice(0, -1)), shape: structure(bars.slice(0, -1)) }), [id, tf, lastClosed, bars.length]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
     const p = parts.current;
@@ -152,7 +156,7 @@ export function Chart({ id, bars, tf, tools, position, closed, idea }: { id: str
     if (!p) return;
     p.priceLines.forEach((l) => p.candles.removePriceLine(l));
     p.priceLines = [];
-    p.bands.set(tools.ai ? drawn.zones : []);
+    p.bands.set([...(tools.ai ? drawn.zones.map(({ from, to }) => ({ from, to, color: "rgba(255,180,140,.10)" })) : []), ...(tools.smc ? drawn.shape.areas.map((a) => ({ from: a.from, to: a.to, time: (a.t / 1000) as UTCTimestamp, color: a.up ? "rgba(61,220,151,.16)" : "rgba(255,100,128,.16)" })) : [])]);
     const add = (price: number, color: string, title: string, style: LineStyle, width: 1 | 2 = 1) => p.priceLines.push(p.candles.createPriceLine({ price, color, title, lineStyle: style, lineWidth: width, axisLabelVisible: width === 2 }));
     if (tools.ai) drawn.levels.forEach((l) => add(l.price, "#ffb48c99", t(`рівень ×${l.touches}`, `level ×${l.touches}`), LineStyle.Dotted));
     if (entry && stop && take && (position || tools.ai)) {
@@ -170,8 +174,10 @@ export function Chart({ id, bars, tf, tools, position, closed, idea }: { id: str
     if (!p) return;
     const slot = (x: number) => (Math.floor(x / TF_MS[tf]) * (TF_MS[tf] / 1000)) as UTCTimestamp;
     const all = [...closed.flatMap((c) => [{ t: c.openedAt, buy: true }, { t: c.closedAt, buy: false, gain: c.pnl >= 0 }]), ...(position ? [{ t: position.openedAt, buy: true }] : [])].filter((m) => m.t >= first).sort((a, b) => a.t - b.t);
-    p.marks.setMarkers(all.map((m) => ({ time: slot(m.t), position: m.buy ? "belowBar" : "aboveBar", shape: m.buy ? "arrowUp" : "arrowDown", color: m.buy ? C.peach : "gain" in m && m.gain ? C.up : C.down, text: m.buy ? t("купівля", "buy") : t("продаж", "sell") })));
-  }, [closed, position, tf, tools, first, t]); // eslint-disable-line react-hooks/exhaustive-deps
+    const trades: SeriesMarker<Time>[] = all.map((m) => ({ time: slot(m.t), position: m.buy ? "belowBar" : "aboveBar", shape: m.buy ? "arrowUp" : "arrowDown", color: m.buy ? C.peach : "gain" in m && m.gain ? C.up : C.down, text: m.buy ? t("купівля", "buy") : t("продаж", "sell") }));
+    const shape: SeriesMarker<Time>[] = tools.smc ? drawn.shape.breaks.map((b) => ({ time: (b.t / 1000) as UTCTimestamp, position: b.up ? "aboveBar" : "belowBar", shape: "circle", size: 0.5, color: b.up ? C.up : C.down, text: b.turn ? "CHoCH" : "BOS" })) : [];
+    p.marks.setMarkers([...trades, ...shape].sort((a, b) => Number(a.time) - Number(b.time)));
+  }, [drawn, closed, position, tf, tools, first, t]); // eslint-disable-line react-hooks/exhaustive-deps
 
   return <div ref={host} className="absolute inset-0" data-testid="chart" role="img" aria-label={t("Свічковий графік з об'ємом та індикаторами", "Candlestick chart with volume and indicators")} />;
 }

@@ -49,24 +49,26 @@ export function selectPairs(tokens: JupToken[]): Pair[] {
       return !seen.has(sym) && !!seen.add(sym);
     })
     .slice(0, PAIR_COUNT)
-    .map((t) => ({
-      mint: t.id,
-      sym: clean(t.symbol, 12) || t.id.slice(0, 4),
-      name: clean(t.name, 32),
-      decimals: t.decimals,
-      kind: kind(t.tags ?? []),
-      price: t.usdPrice!,
-      ch1h: (t.stats1h?.priceChange ?? 0) / 100,
-      ch24h: (t.stats24h?.priceChange ?? 0) / 100,
-      vol24h: Math.round(volume(t.stats24h)),
-      buy1h: volume(t.stats1h) ? (t.stats1h!.buyVolume ?? 0) / volume(t.stats1h) : 0.5,
-      liq: Math.round(t.liquidity ?? 0),
-      holders: t.holderCount ?? 0,
-      organic: Math.round(t.organicScore ?? 0),
-      topHolders: (t.audit?.topHoldersPercentage ?? 0) / 100,
-      block: block(t),
-    }));
+    .map(toPair);
 }
+
+export const toPair = (t: JupToken): Pair => ({
+  mint: t.id,
+  sym: clean(t.symbol, 12) || t.id.slice(0, 4),
+  name: clean(t.name, 32),
+  decimals: t.decimals,
+  kind: kind(t.tags ?? []),
+  price: t.usdPrice ?? 0,
+  ch1h: (t.stats1h?.priceChange ?? 0) / 100,
+  ch24h: (t.stats24h?.priceChange ?? 0) / 100,
+  vol24h: Math.round(volume(t.stats24h)),
+  buy1h: volume(t.stats1h) ? (t.stats1h!.buyVolume ?? 0) / volume(t.stats1h) : 0.5,
+  liq: Math.round(t.liquidity ?? 0),
+  holders: t.holderCount ?? 0,
+  organic: Math.round(t.organicScore ?? 0),
+  topHolders: (t.audit?.topHoldersPercentage ?? 0) / 100,
+  block: block(t),
+});
 
 /** The most traded verified tokens on Solana. One call covers the whole list. */
 export const fetchPairs = async (): Promise<Pair[]> => selectPairs(await limiter.json<JupToken[]>(`${HOST}/tokens/v2/tag?query=verified`, { headers }));

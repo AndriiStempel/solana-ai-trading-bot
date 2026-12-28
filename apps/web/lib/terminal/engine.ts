@@ -28,16 +28,25 @@ export type Limits = {
   maxTradesPerDay: number;
   /** Also buy the lower edge of a sideways market. Off by default: these trades lost money in every test, though the total was not always better without them. */
   sideways: boolean;
+  /** Buys on weaker signals and also while SOL falls, without the rest after losses. Trade size, stops and the total risk stay the same. */
+  bold: boolean;
 };
-export type NumericLimit = Exclude<keyof Limits, "sideways">;
+export type NumericLimit = Exclude<keyof Limits, "sideways" | "bold">;
 /** The limits every test up to 28 December 2026 ran with. */
-export const SIX_LIMITS: Limits = { maxTradeUsd: 1_000, maxPositions: 6, maxDailyLossUsd: 300, maxSlippagePct: 0.6, minLiquidityUsd: 100_000, maxHoldHours: 24, lossStreak: 4, riskPct: 1, maxOpenRiskPct: 5, maxPerKind: 3, maxTradesPerDay: 8, sideways: false };
+export const SIX_LIMITS: Limits = { maxTradeUsd: 1_000, maxPositions: 6, maxDailyLossUsd: 300, maxSlippagePct: 0.6, minLiquidityUsd: 100_000, maxHoldHours: 24, lossStreak: 4, riskPct: 1, maxOpenRiskPct: 5, maxPerKind: 3, maxTradesPerDay: 8, sideways: false, bold: false };
 /** Three times the positions at about a third of the risk each, so the total that can be lost at the stops stays 5%. */
 export const DEFAULT_LIMITS: Limits = { ...SIX_LIMITS, maxPositions: 18, riskPct: 0.3, maxPerKind: 9, maxTradesPerDay: 24, lossStreak: 10 };
+/** What a new account starts with, at the owner's request: the bot opens trades more freely. */
+export const BOLD_LIMITS: Limits = { ...DEFAULT_LIMITS, bold: true, maxTradesPerDay: 48 };
+/** Switches the style. The daily number of trades follows it unless the person has set their own. */
+export function styled(l: Limits, bold: boolean): Limits {
+  const [from, to] = bold ? [DEFAULT_LIMITS, BOLD_LIMITS] : [BOLD_LIMITS, DEFAULT_LIMITS];
+  return { ...l, bold, maxTradesPerDay: l.maxTradesPerDay === from.maxTradesPerDay ? to.maxTradesPerDay : l.maxTradesPerDay };
+}
 export const LIMIT_RANGE: Record<NumericLimit, [number, number]> = {
   maxTradeUsd: [10, 5_000], maxPositions: [1, 30], maxDailyLossUsd: [5, 5_000], maxSlippagePct: [0.1, 3], minLiquidityUsd: [20_000, 5_000_000], maxHoldHours: [1, 168], lossStreak: [2, 10], riskPct: [0.1, 3], maxOpenRiskPct: [0.5, 5], maxPerKind: [1, 30], maxTradesPerDay: [1, 50],
 };
-export const validLimits = (l: Limits) => typeof l.sideways === "boolean" && (Object.keys(LIMIT_RANGE) as NumericLimit[]).every((k) => Number.isFinite(l[k]) && l[k] >= LIMIT_RANGE[k][0] && l[k] <= LIMIT_RANGE[k][1]);
+export const validLimits = (l: Limits) => typeof l.sideways === "boolean" && typeof l.bold === "boolean" && (Object.keys(LIMIT_RANGE) as NumericLimit[]).every((k) => Number.isFinite(l[k]) && l[k] >= LIMIT_RANGE[k][0] && l[k] <= LIMIT_RANGE[k][1]);
 
 export const PAUSE_MS = 6 * HOUR;
 /** A pair just closed is left alone for a while, so one choppy chart cannot eat the account. */
@@ -121,11 +130,12 @@ export function restore(raw: unknown): State | null {
 }
 
 export class MoneyError extends Error {
-  constructor(public code: "amount" | "wallet" | "vault" | "no_vault") {
+  constructor(public code: "amount" | "wallet" | "vault" | "no_vault" | "price") {
     super(code);
   }
 }
 
+const capped = (points: Point[], now: number) => (points.length > 3_000 ? thin(points, now).slice(-6_000) : points);
 const cap = <T>(xs: T[], n: number) => (xs.length > n ? xs.slice(0, n) : xs);
 
 export function equity(s: State, m: Market): number {
@@ -133,8 +143,17 @@ export function equity(s: State, m: Market): number {
   return s.vault.USDC + s.vault.SOL * m.solPrice + s.positions.reduce((a, p) => a + p.units * (m.quote(p.mint)?.price ?? p.entry), 0);
 }
 
+/** Every point of the last two days, then one an hour. The first point stays, as it marks the start. */
+export function thin(points: Point[], now: number): Point[] {
+  let last = -Infinity;
+  return points.filter((p, i) => {
+    if (i && now - p.t > 2 * DAY && p.t - last < HOUR) return false;
+    last = p.t;
+    return true;
+  });
+}
 export function mark(s: State, m: Market): State {
-  return s.vault ? { ...s, equity: [...s.equity, { t: m.now, value: equity(s, m), net: s.net }].slice(-3000) } : s;
+  return s.vault ? { ...s, equity: capped([...s.equity, { t: m.now, value: equity(s, m), net: s.net }], m.now) } : s;
 }
 
 export function deposit(s: State, sym: "USDC" | "SOL", amount: number, m: Market): State {
@@ -184,8 +203,10 @@ export function closePosition(s: State, id: string, m: Market, reason: ExitReaso
   const p = s.positions.find((x) => x.id === id);
   if (!p || !s.vault) return s;
   const q = m.quote(p.mint);
-  const price = q?.price ?? p.entry;
-  const fill = price * (1 - Math.min(0.95, q?.impact("sell", p.units * price) ?? 0.01));
+  /* Nobody knows what the coin is worth now, so there is no honest price to sell at. */
+  if (!q) return s;
+  const { price } = q;
+  const fill = price * (1 - Math.min(0.95, q.impact("sell", p.units * price)));
   const proceeds = Math.max(0, p.units * fill - NETWORK_FEE_USD);
   const done: Closed = { ...p, exit: fill, proceeds, pnl: proceeds - p.cost, closedAt: m.now, reason, exitQuoted: price, solExit: m.solPrice, highAfter: price };
   const closed = cap([done, ...s.closed], 1000);
@@ -294,10 +315,10 @@ export function check(s: State, p: Proposal, m: Market, rules: Rules = RULES): C
     { id: "reentry", ok: !last || m.now - last.closedAt >= REENTRY_MS },
     ...(rules.sizing ? [{ id: "openrisk" as const, ok: !!q && openRisk(s) + worst(p, q) <= (equity(s, m) * s.limits.maxOpenRiskPct) / 100 + 1 }] : []),
     ...(rules.edge ? [{ id: "edge" as const, ok: !!q && reward >= MIN_EDGE * roundTrip(q, p.sizeUsd) }] : []),
-    ...(rules.regime ? [{ id: "regime" as const, ok: (p.strategy === "trend" ? q?.features?.regime === "up" : s.limits.sideways && q?.features?.regime === "range") && m.regime !== "down" }] : []),
+    ...(rules.regime ? [{ id: "regime" as const, ok: s.limits.bold && p.strategy === "trend" ? !!q?.features && q.features.regime !== "down" : (p.strategy === "trend" ? q?.features?.regime === "up" : s.limits.sideways && q?.features?.regime === "range") && m.regime !== "down" }] : []),
     ...(rules.groups ? [{ id: "kind" as const, ok: s.positions.filter((x) => x.kind === q?.kind).length < s.limits.maxPerKind }] : []),
     ...(rules.pace ? [{ id: "pace" as const, ok: [...s.positions, ...s.closed].filter((x) => today(x.openedAt, m.now)).length < s.limits.maxTradesPerDay }] : []),
-    ...(rules.guards ? [{ id: "drawdown" as const, ok: drawdown(s, m) < DRAWDOWN.share }, { id: "loser" as const, ok: !resting(s, p.mint, m.now) }] : []),
+    ...(rules.guards && !s.limits.bold ? [{ id: "drawdown" as const, ok: drawdown(s, m) < DRAWDOWN.share }, { id: "loser" as const, ok: !resting(s, p.mint, m.now) }] : []),
   ];
 }
 

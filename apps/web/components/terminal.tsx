@@ -7,7 +7,9 @@ import { ReplayBackend } from "@/lib/client/replay";
 import { compact, dateTime, num, price, signedPct, time, usd, type Lang } from "@/lib/format";
 import { STALE_MS } from "@/lib/terminal/engine";
 import { impact, ladder } from "@/lib/terminal/fills";
+import { buyScore } from "@/lib/terminal/analyst";
 import { reasons } from "@/lib/terminal/signals";
+import { structure } from "@/lib/terminal/structure";
 import { blockText, phaseText, reasonText, regimeText } from "@/lib/terminal/text";
 import type { Row } from "@/lib/terminal/world";
 import { Chart, type Tools } from "./chart";
@@ -58,7 +60,7 @@ export function Pairs({ view, className }: { view: View; className?: string }) {
   return (
     <section aria-label={t("Торгові пари", "Trading pairs")} className={cx("flex min-h-0 flex-col", className)}>
       <label className="flex items-center gap-2 border-b border-line px-3"><Search size={17} className="text-mute" aria-hidden /><input id="search" type="search" value={text} onChange={(e) => setText(e.target.value)} placeholder={t(`Пошук серед ${view.rows.length} пар`, `Search ${view.rows.length} pairs`)} aria-label={t("Пошук пари", "Search pairs")} className="h-11 min-w-0 flex-1 bg-transparent text-base outline-none placeholder:text-mute" /></label>
-      <div className="flex justify-between border-b border-line px-3">{head("score", t("Оцінка AI", "AI score"))}{head("vol24h", t("Об'єм", "Volume"))}{head("ch24h", t("24 год", "24h"))}</div>
+      <div className="flex justify-between border-b border-line px-3">{head("score", t("Оцінка", "Score"))}{head("vol24h", t("Об'єм", "Volume"))}{head("ch24h", t("24 год", "24h"))}</div>
       <ul className="thin-bar m-0 min-h-0 flex-1 list-none overflow-y-auto p-0" data-testid="pairs">
         {rows.map((r) => <PairRow key={r.mint} r={r} on={r.mint === pick} old={stale(r, view.now)} lang={lang} pick={go} label={r.block ? blockText(t, r.block) : r.name} />)}
         {!rows.length && <Empty>{t("Такої пари немає серед 200 найбільших.", "No such pair among the top 200.")}</Empty>}
@@ -114,17 +116,39 @@ function DepthView({ row }: { row: Row }) {
   );
 }
 
+/** Market structure in words, from the same 15-minute candles the bot reads. */
+function Shape({ row }: { row: Row }) {
+  const { t, lang, backend } = useStore();
+  const bars = backend!.candles(row.mint, "15m");
+  const last = bars?.at(-2)?.t;
+  const s = useMemo(() => (bars && bars.length > 40 ? structure(bars.slice(0, -1)) : null), [row.mint, last, bars?.length]); // eslint-disable-line react-hooks/exhaustive-deps
+  if (!s || s.up === null) return null;
+  const turn = s.breaks.at(-1)!;
+  const near = (up: boolean) => s.areas.find((a) => a.up === up);
+  const zone = (up: boolean) => { const a = near(up); return a ? `${price(lang, a.from)} – ${price(lang, a.to)}` : t("немає", "none"); };
+  return (
+    <div className="mt-3 border-t border-line pt-3">
+      <h3 className="m-0 text-[17px]">{t("Структура ринку", "Market structure")}</h3>
+      <p className="my-1"><b className={s.up ? "text-gain" : "text-loss"}>{s.up ? t("Зростання", "Rising") : t("Падіння", "Falling")}.</b> {turn.turn ? t(`Розворот (CHoCH) на ${price(lang, turn.price)}, ${dateTime(lang, turn.t)}.`, `Change of character (CHoCH) at ${price(lang, turn.price)}, ${dateTime(lang, turn.t)}.`) : t(`Продовження (BOS) на ${price(lang, turn.price)}, ${dateTime(lang, turn.t)}.`, `Continuation (BOS) at ${price(lang, turn.price)}, ${dateTime(lang, turn.t)}.`)}{s.sweep && ` ${s.sweep.up ? t("Недавно зняли ліквідність над максимумом: пробій не втримався.", "Liquidity above a high was swept recently: the break did not hold.") : t("Недавно зняли ліквідність під мінімумом: пробій не втримався.", "Liquidity below a low was swept recently: the break did not hold.")}`}</p>
+      <dl className="num m-0">{[[t("Зона попиту", "Demand zone"), zone(true)], [t("Зона пропозиції", "Supply zone"), zone(false)], ...(s.place === null ? [] : [[t("Місце в діапазоні", "Place in the range"), `${Math.round(s.place * 100)}%, ${s.place > 0.5 ? t("дорого", "premium") : t("дешево", "discount")}`]])].map(([k, v]) => <div key={k} className="flex justify-between gap-3"><dt className="text-mute">{k}</dt><dd className="m-0 text-right font-semibold">{v}</dd></div>)}</dl>
+      <p className="mb-0 mt-1 text-sm text-mute">{t("Для вашого аналізу. На рішення бота не впливає.", "For your own analysis. The bot's decisions do not use it.")}</p>
+    </div>
+  );
+}
+
 function Mind({ view, row }: { view: View; row: Row }) {
   const { t, lang, ask, backend, say } = useStore();
   const [asking, setAsking] = useState(false);
   const { state, phase } = view;
-  const strong = view.rows.filter((r) => !r.block && (r.score ?? 0) >= 72).length;
+  const strong = view.rows.filter((r) => !r.block && (r.score ?? 0) >= buyScore(state.limits)).length;
   const last = state.decisions.find((d) => d.mint === row.mint);
   const f = row.f;
+  const tradable = view.rows.filter((r) => !r.block).length;
+  const rated = view.rows.filter((r) => !r.block && r.score !== null).length;
   const sentence = {
     off: state.vault ? t("Нових угод не буде, доки ви не запустите бота.", "No new trades until you start the bot.") : t("Поповніть сейф віртуальними коштами, щоб почати.", "Fund the vault with virtual money to begin."),
     wait: t(`Серія збитків. Нові угоди після ${time(lang, state.pausedUntil)}.`, `A losing streak. New trades after ${time(lang, state.pausedUntil)}.`),
-    scan: t(`Проходжу ${view.rows.length} пар. Сильних сигналів: ${strong}.`, `Going through ${view.rows.length} pairs. Strong signals: ${strong}.`),
+    scan: t(`Переглядаю пари, для яких уже є свічки: ${rated} з ${tradable}. Сигналів для входу: ${strong}.`, `Going through the pairs with loaded candles: ${rated} of ${tradable}. Entry signals: ${strong}.`),
     think: t("Зважую найкращих кандидатів і перевіряю ризик.", "Weighing the best candidates and checking risk."),
     hold: t(`Стежу за стопами: відкрито ${state.positions.length}.`, `Watching stops: ${state.positions.length} open.`),
   }[phase];
@@ -144,13 +168,14 @@ function Mind({ view, row }: { view: View; row: Row }) {
       <p className="mb-0 mt-1 min-h-[2.9em] text-soft">{sentence}</p>
       {ask && backend instanceof ReplayBackend && <Button look="ai" className="mt-2 w-full" disabled={asking || !state.running} onClick={() => void claude()}><Sparkles size={18} aria-hidden />{asking ? t("Claude думає…", "Claude is thinking…") : t("Запитати Claude зараз", "Ask Claude now")}</Button>}
       <div className="mt-3 border-t border-line pt-3">
-        <div className="flex items-baseline justify-between gap-3"><h3 className="m-0 min-w-0 truncate text-lg">{t(`Що AI бачить у ${row.sym}`, `What the AI sees in ${row.sym}`)}</h3><span className="num display text-2xl">{row.score ?? "·"}</span></div>
+        <div className="flex items-baseline justify-between gap-3"><h3 className="m-0 min-w-0 truncate text-lg">{t(`Що бот бачить у ${row.sym}`, `What the bot sees in ${row.sym}`)}</h3><span className="num display text-2xl">{row.score ?? "·"}</span></div>
         {f ? (
           <>
             <p className="my-1"><b className="text-peach">{regimeText(t, f.regime)}.</b> {reasons(f).map((c) => reasonText(t, c)).join(", ")}</p>
             <dl className="num m-0 grid grid-cols-2 gap-x-6">{([["RSI", Math.round(f.rsi)], ["ATR", signedPct(lang, f.atr).replace("+", "")], [t("Об'єм", "Volume"), `×${num(lang, f.volume, 1)}`], ["VWAP", signedPct(lang, f.vwapGap * f.atr)]] as [string, ReactNode][]).map(([k, v]) => <div key={k} className="flex justify-between"><dt className="text-mute">{k}</dt><dd className="m-0 font-semibold">{v}</dd></div>)}</dl>
           </>
         ) : <p className="my-1 text-mute">{t("Історія свічок ще завантажується, оцінки немає.", "Candle history is still loading, so there is no score.")}</p>}
+        <Shape row={row} />
         {row.block && <p className="mb-0 mt-2 flex gap-2 text-warn"><TriangleAlert size={18} className="mt-0.5 shrink-0" aria-hidden />{blockText(t, row.block)}. {t("Бот цю пару не торгує.", "The bot does not trade this pair.")}</p>}
       </div>
       {last && <ul className="-mx-4 m-0 mt-3 list-none border-t border-line p-0"><DecisionRow key={last.id} d={last} /></ul>}
@@ -162,7 +187,7 @@ const TF_NAMES: Tf[] = ["1m", "5m", "15m", "1h", "4h", "1d"];
 function Market({ view, row }: { view: View; row: Row }) {
   const { t, lang, backend, radar, setRadar, setPick } = useStore();
   const [tf, setTf] = useState<Tf>("15m");
-  const [tools, setTools] = useState<Tools>({ ema: true, vwap: true, rsi: false, macd: false, ai: true });
+  const [tools, setTools] = useState<Tools>({ ema: true, vwap: true, rsi: false, macd: false, ai: true, smc: false });
   const bars = backend!.candles(row.mint, tf);
   const position = view.state.positions.find((p) => p.mint === row.mint) ?? null;
   const { closed: every } = view.state;
@@ -183,7 +208,7 @@ function Market({ view, row }: { view: View; row: Row }) {
       </header>
       {radar ? (
         <>
-          <p className="m-0 px-4 pb-1 text-[15px] text-soft">{t("Ближче до центру сильніший сигнал, більша точка має більший об'єм. Обведені проходять поріг 72.", "Closer to the centre is a stronger signal; a larger dot has more volume. Ringed dots pass the threshold of 72.")}</p>
+          <p className="m-0 px-4 pb-1 text-[15px] text-soft">{t("Ближче до центру сильніший сигнал, більша точка має більший об'єм. Обведені сильні для входу.", "Closer to the centre is a stronger signal; a larger dot has more volume. Ringed dots are strong enough to buy.")}</p>
           <Core radar onPick={(m) => (setPick(m), setRadar(false))} className="min-h-0 flex-1" />
         </>
       ) : (
@@ -191,7 +216,7 @@ function Market({ view, row }: { view: View; row: Row }) {
           <div className="no-bar flex items-center gap-1 overflow-x-auto border-b border-line px-3 pb-1.5">
             {TF_NAMES.map((x) => { const off = !backend!.tfs.includes(x); return <button key={x} type="button" disabled={off} title={off ? t("Є лише в режимі наживо", "Live mode only") : undefined} aria-pressed={x === tf} onClick={() => setTf(x)} className={cx(chip(x === tf), "disabled:cursor-not-allowed disabled:opacity-40")}>{x === "1d" ? "1D" : x}</button>; })}
             <span className="mx-1 h-5 w-px shrink-0 bg-line" />
-            {([["ema", "EMA"], ["vwap", "VWAP"], ["rsi", "RSI"], ["macd", "MACD"], ["ai", t("Розмітка AI", "AI marks")]] as [keyof Tools, string][]).map(([k, name]) => <button key={k} type="button" aria-pressed={tools[k]} onClick={() => setTools({ ...tools, [k]: !tools[k] })} className={cx(chip(tools[k]), "shrink-0", k === "ai" && tools.ai && "text-peach")}>{name}</button>)}
+            {([["ema", "EMA"], ["vwap", "VWAP"], ["rsi", "RSI"], ["macd", "MACD"], ["ai", t("Рівні", "Levels")], ["smc", "SMC"]] as [keyof Tools, string][]).map(([k, name]) => <button key={k} type="button" aria-pressed={tools[k]} onClick={() => setTools({ ...tools, [k]: !tools[k] })} className={cx(chip(tools[k]), "shrink-0", k === "ai" && tools.ai && "text-peach")}>{name}</button>)}
           </div>
           <div className="relative min-h-0 flex-1">
             {!bars ? <Skeleton className="absolute inset-4" /> : bars.length < 2 ? <Empty>{t("Для цієї пари ще немає свічок.", "No candles for this pair yet.")}</Empty> : <Chart id={row.mint} bars={bars} tf={tf} tools={tools} position={position} closed={closed} idea={idea} />}
@@ -247,10 +272,10 @@ export function Terminal() {
             <Divider panels={panels} panel="dock" label={t("Висота панелі угод", "Height of the trades panel")} />
             <Dock view={view!} className={cx("wide:flex wide:h-[var(--dock)] wide:flex-none wide:overflow-hidden", on("trades"), "flex-1", folded(panels.sizes.dock))} />
           </div>
-          <Divider panels={panels} panel="right" label={t("Ширина панелі AI", "Width of the AI panel")} />
-          <aside aria-label={t("Панель AI", "AI panel")} className={cx("thin-bar min-h-0 min-w-0 flex-1 flex-col overflow-y-auto overflow-x-hidden wide:flex", on("ai"), folded(panels.sizes.right))}>
+          <Divider panels={panels} panel="right" label={t("Ширина панелі бота", "Width of the bot panel")} />
+          <aside aria-label={t("Панель бота", "Bot panel")} className={cx("thin-bar min-h-0 min-w-0 flex-1 flex-col overflow-y-auto overflow-x-hidden wide:flex", on("ai"), folded(panels.sizes.right))}>
             {!radar && <Core className="h-[270px] shrink-0 wide:h-[var(--core)]" />}
-            {!radar && <Divider panels={panels} panel="core" label={t("Висота ядра AI", "Height of the AI core")} className="mb-3" />}
+            {!radar && <Divider panels={panels} panel="core" label={t("Висота ядра", "Height of the core")} className="mb-3" />}
             <Mind view={view!} row={row} />
             <Tabs className="shrink-0 border-y border-line px-2" label={t("Глибина та угоди", "Depth and trades")} value={side} onChange={setSide} items={[["depth", t("Розрахункова глибина", "Estimated depth")], ["tape", t("Стрічка", "Tape")]]} />
             <div className="shrink-0">{side === "depth" ? <DepthView row={row} /> : <Tape row={row} />}</div>

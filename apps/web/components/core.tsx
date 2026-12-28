@@ -2,6 +2,7 @@
 
 import { useReducedMotion } from "framer-motion";
 import { useEffect, useMemo, useRef, useState } from "react";
+import { buyScore } from "@/lib/terminal/analyst";
 import type { View } from "@/lib/client/backend";
 import { signedPct } from "@/lib/format";
 import { kindText, phaseText } from "@/lib/terminal/text";
@@ -16,8 +17,8 @@ const GAIN = "#3ddc97";
 const LOSS = "#ff6480";
 const MUTE = "#6f6379";
 const KINDS: Kind[] = ["meme", "defi", "stock", "major", "other"];
-/** Score circles on the radar. 72 is the level at which the rules buy. */
-const RINGS = [72, 50, 25];
+/** Score circles on the radar. One more marks the score at which the rules buy. */
+const RINGS = [50, 25];
 const TAU = Math.PI * 2;
 const GOLDEN = Math.PI * (3 - Math.sqrt(5));
 
@@ -30,7 +31,7 @@ const hash = (s: string) => {
   for (let i = 0; i < s.length; i++) h = Math.imul(h ^ s.charCodeAt(i), 16777619);
   return (h >>> 0) / 2 ** 32;
 };
-const strong = (r: Row) => !r.block && (r.score ?? 0) >= 72;
+const strong = (r: Row, from: number) => !r.block && (r.score ?? 0) >= from;
 
 /** Where each of the 200 pairs sits in a scene. Every dot is a real pair, never decoration. */
 function goals(scene: Scene, rows: Row[], view: View, w: number, h: number, time: number): Goal[] {
@@ -159,23 +160,25 @@ export function Core({ radar = false, onPick, className }: { radar?: boolean; on
       const to = goals(scene, rows, v, w, h, time);
       const pull = still ? 1 : 1 - Math.exp(-Math.min(0.1, (ms - last) / 1000) * 4.2);
       last = ms;
+      const from = buyScore(live.current?.state.limits ?? { bold: false });
+      const rings = [from, ...RINGS];
       g.clearRect(0, 0, w, h);
       g.font = `600 ${scene === "radar" ? 14 : 13}px "Fira Sans Condensed", sans-serif`;
       g.textAlign = "center";
 
       if (scene === "radar") {
         g.lineWidth = 1;
-        for (const s of RINGS) {
+        for (const s of rings) {
           const d = 0.12 + 0.8 * (1 - s / 100);
           g.beginPath();
           g.ellipse(w / 2, h / 2, (w / 2 - 34) * d, (h / 2 - 26) * d, 0, 0, TAU);
-          g.strokeStyle = s === 72 ? "rgba(255,180,140,.6)" : "#352a42";
+          g.strokeStyle = s === from ? "rgba(255,180,140,.6)" : "#352a42";
           g.stroke();
-          if (s === 72) {
+          if (s === from) {
             g.fillStyle = "rgba(255,180,140,.07)";
             g.fill();
           }
-          label(String(s), w / 2, h / 2 - (h / 2 - 26) * d + 4, s === 72 ? PEACH : "#988b9f");
+          label(String(s), w / 2, h / 2 - (h / 2 - 26) * d + 4, s === from ? PEACH : "#988b9f");
         }
       }
 
@@ -211,7 +214,7 @@ export function Core({ radar = false, onPick, className }: { radar?: boolean; on
         g.beginPath();
         g.arc(d.x, d.y, Math.max(0.5, d.r), 0, TAU);
         g.fill();
-        if (scene === "radar" && strong(r)) {
+        if (scene === "radar" && strong(r, from)) {
           g.strokeStyle = PEACH;
           g.lineWidth = 2;
           g.beginPath();
@@ -222,7 +225,7 @@ export function Core({ radar = false, onPick, className }: { radar?: boolean; on
       g.globalAlpha = 1;
 
       if (scene === "radar") {
-        const boxes = RINGS.map((s) => { const y = h / 2 - (h / 2 - 26) * (0.12 + 0.8 * (1 - s / 100)); return [w / 2 - 12, y - 10, w / 2 + 12, y + 6]; });
+        const boxes = rings.map((s) => { const y = h / 2 - (h / 2 - 26) * (0.12 + 0.8 * (1 - s / 100)); return [w / 2 - 12, y - 10, w / 2 + 12, y + 6]; });
         const top = rows.map((r, i) => ({ r, d: placed[i] })).filter((x) => !x.r.block && (x.r.score ?? 0) >= 62).sort((a, b) => b.r.score! - a.r.score!).slice(0, w < 500 ? 10 : 18);
         for (const { r, d } of top) {
           const half = g.measureText(r.sym).width / 2 + 3;
@@ -272,7 +275,7 @@ export function Core({ radar = false, onPick, className }: { radar?: boolean; on
     }
     return best ? { row: best, x, y } : null;
   };
-  const count = useMemo(() => view?.rows.filter(strong).length ?? 0, [view]);
+  const count = useMemo(() => view?.rows.filter((r) => strong(r, buyScore(view.state.limits))).length ?? 0, [view]);
 
   return (
     <div ref={box} className={`relative overflow-hidden ${className ?? ""}`} onPointerMove={(e) => radar && setHover(find(e))} onPointerLeave={() => setHover(null)} onClick={(e) => { const hit = radar && find(e); if (hit) onPick?.(hit.row.mint); }} style={{ cursor: hover ? "pointer" : undefined }}>
@@ -280,7 +283,7 @@ export function Core({ radar = false, onPick, className }: { radar?: boolean; on
       {hover && (
         <div className="num pointer-events-none absolute z-10 rounded-md border border-line bg-raised px-3 py-1.5 text-[15px] whitespace-nowrap" style={{ left: Math.min(hover.x + 12, (box.current?.clientWidth ?? 300) - 170), top: Math.max(4, hover.y - 54) }}>
           <b>{hover.row.sym}</b> <span className={hover.row.ch24h >= 0 ? "text-gain" : "text-loss"}>{signedPct(lang, hover.row.ch24h)}</span>
-          <div className="text-soft">{hover.row.score === null ? t("ще немає історії", "no history yet") : t(`оцінка AI ${hover.row.score}`, `AI score ${hover.row.score}`)}</div>
+          <div className="text-soft">{hover.row.score === null ? t("ще немає історії", "no history yet") : t(`оцінка ${hover.row.score}`, `score ${hover.row.score}`)}</div>
         </div>
       )}
     </div>

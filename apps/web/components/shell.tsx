@@ -47,7 +47,7 @@ function StopControl({ view }: { view: View }) {
       {open && (
         <div className="absolute right-0 top-12 z-40 w-72 rounded-lg border border-line bg-raised p-1.5 shadow-xl shadow-bg">
           {running && <button type="button" className={item} onClick={() => { setOpen(false); void act({ type: "run", on: false }).then((ok) => ok && say("plain", t("Нових угод не буде. Стопи відкритих позицій працюють.", "No new trades. Stops on open positions keep working."))); }}><b className="block">{t("Не відкривати нові угоди", "Stop opening new trades")}</b><span className="text-[15px] text-soft">{t("Відкриті позиції залишаться під stop-loss", "Open positions stay under their stop-loss")}</span></button>}
-          {positions.length > 0 && <button type="button" className={item} onClick={() => { setOpen(false); void act({ type: "closeAll" }).then((ok) => ok && say("plain", t("Усе закрито в USDC, бот зупинений.", "Everything is closed to USDC and the bot is stopped."))); }}><b className="block text-loss">{t(`Закрити все (${positions.length})`, `Close everything (${positions.length})`)}</b><span className="text-[15px] text-soft">{t("Продати в USDC за ринком і зупинити бота", "Sell to USDC at market and stop the bot")}</span></button>}
+          {positions.length > 0 && <button type="button" className={item} onClick={() => { setOpen(false); void act({ type: "closeAll" }).then((ok) => ok && (backend!.view()?.state.positions.length ? say("loss", t("Бот зупинений. Монети, для яких зараз немає ціни, лишилися відкритими.", "The bot is stopped. Coins without a price right now stay open.")) : say("plain", t("Усе закрито в USDC, бот зупинений.", "Everything is closed to USDC and the bot is stopped.")))); }}><b className="block text-loss">{t(`Закрити все (${positions.length})`, `Close everything (${positions.length})`)}</b><span className="text-[15px] text-soft">{t("Продати в USDC за ринком і зупинити бота", "Sell to USDC at market and stop the bot")}</span></button>}
         </div>
       )}
     </div>
@@ -72,7 +72,7 @@ function Strip({ view }: { view: View }) {
   return (
     <div className="no-bar flex h-10 items-center gap-3 overflow-x-auto whitespace-nowrap border-b border-line px-4 text-[15px] text-soft">
       <span><b className="text-gain">{t("Наживо", "Live")}</b> {t("реальні ціни, віртуальні гроші", "real prices, virtual money")}</span>
-      <span>{view.analyst !== "rules" ? t("Рішення:", "Decisions:") + (view.analyst === "grok" ? " Grok" : " Claude") : here ? t("Бот працює, поки сторінку відкрито", "The bot works while this page is open") : t("Рішення: правила, ключ AI не задано", "Decisions: rules, no AI key set")}</span>
+      <span>{view.analyst !== "rules" ? t("Рішення:", "Decisions:") + (view.analyst === "grok" ? " Grok" : " Claude") : here ? `${t("Рішення: правила, без AI-моделі", "Decisions: rules, no AI model")}. ${t("Стиль:", "Style:")} ${view.state.limits.bold ? t("сміливий", "bold") : t("обережний", "careful")}. ${t("Працює, поки сторінку відкрито", "Works while this page is open")}` : t("Рішення: правила, ключ AI не задано", "Decisions: rules, no AI key set")}</span>
       {view.pending > 0 && <span className="num">{t(`Готово пар: ${tradable - view.pending} з ${tradable}, решта завантажується`, `Pairs ready: ${tradable - view.pending} of ${tradable}, the rest are loading`)}</span>}
       {bad && <span className="font-semibold text-warn">{bad}</span>}
     </div>
@@ -85,7 +85,7 @@ export function Shell({ children }: { children: ReactNode }) {
   const [more, setMore] = useState(false);
   useEffect(() => setMore(false), [path, tab]);
   const pages: [string, string][] = [["/overview", t("Огляд", "Overview")], ["/terminal", t("Термінал", "Terminal")], ["/fresh", t("Нові монети", "New coins")], ["/account", t("Сейф", "Vault")], ["/results", t("Перевірка", "Backtest")], ["/history", t("Історія", "History")], ["/settings", t("Налаштування", "Settings")]];
-  const phone: [PhoneTab, string, LucideIcon][] = [["chart", t("Графік", "Chart"), CandlestickChart], ["pairs", t("Пари", "Pairs"), List], ["ai", "AI", Sparkles], ["trades", t("Угоди", "Trades"), ArrowLeftRight]];
+  const phone: [PhoneTab, string, LucideIcon][] = [["chart", t("Графік", "Chart"), CandlestickChart], ["pairs", t("Пари", "Pairs"), List], ["ai", t("Бот", "Bot"), Sparkles], ["trades", t("Угоди", "Trades"), ArrowLeftRight]];
   const terminal = path === "/terminal";
   const value = view ? vaultValue(view) : 0;
   return (

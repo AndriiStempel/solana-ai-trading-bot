@@ -46,8 +46,9 @@ export function exitReason(p: Held, price: number, token?: JupToken): Exit | nul
   if (price >= p.entry * (1 + LAB.take)) return "take";
   if (price <= Math.max(p.high, price) * (1 - LAB.trail)) return "trail";
   if (!token) return null;
-  const dev = token.audit?.devBalancePercentage ?? 0;
-  if (p.dev !== null && dev < p.dev * 0.9) return "creator";
+  /* The source often leaves the figure out, and that says nothing. */
+  const dev = token.audit?.devBalancePercentage;
+  if (p.dev !== null && dev !== undefined && dev < p.dev * 0.9) return "creator";
   const s = token.stats5m;
   if (s && (s.priceChange ?? 0) < 0 && (s.sellVolume ?? 0) > (s.buyVolume ?? 0)) return "fading";
   return null;
@@ -64,6 +65,9 @@ export class Lab {
   private round = 0;
   private looked = 0;
   private scanned = 0;
+  private watched = 0;
+  /** Since when a coin has had no price during this visit. */
+  private missing = new Map<string, number>();
 
   constructor(private changed: () => void = () => {}, private src: Sources = SOURCES, private box: Pick<Storage, "getItem" | "setItem" | "removeItem"> = localStorage) {
     try {
@@ -144,6 +148,9 @@ export class Lab {
   async watch(now = Date.now()) {
     if (!this.state?.open.length) return;
     const mints = this.state.open.map((p) => p.mint);
+    /* Only an unbroken watch may write a coin off, so a sleeping laptop starts the count again. */
+    if (now - this.watched > 3 * 60_000) this.missing.clear();
+    this.watched = now;
     const prices = await this.src.prices(mints);
     /* Trades and the creator's share change slower and are read once a minute. */
     const full = now - this.looked >= 55_000;
@@ -154,9 +161,12 @@ export class Lab {
       if (!p) continue;
       const price = prices[mint];
       if (!price) {
-        if (now - p.at >= GONE) this.sell(p, 0, "gone", now);
+        const since = this.missing.get(mint) ?? now;
+        this.missing.set(mint, since);
+        if (now - since >= GONE) this.sell(p, 0, "gone", now);
         continue;
       }
+      this.missing.delete(mint);
       const token = tokens?.find((t) => t.id === mint);
       const next = { ...p, price, at: now, high: Math.max(p.high, price), liq: token?.liquidity ?? p.liq };
       this.set({ ...this.state!, open: this.state!.open.map((x) => (x.mint === mint ? next : x)) });
@@ -176,8 +186,11 @@ export class Lab {
     const got = Math.max(0, p.units * exit - NETWORK_FEE_USD);
     this.set({ ...s, cash: s.cash + got, open: s.open.filter((x) => x.mint !== p.mint), closed: [{ ...p, exit, pnl: got - p.cost, closedAt: now, reason }, ...s.closed].slice(0, 300) });
   }
-  async sellNow(mint: string) {
+  /** False when nothing was sold, as in a tab that another one has replaced. */
+  async sellNow(mint: string): Promise<boolean> {
     const p = this.state?.open.find((x) => x.mint === mint);
-    if (p) await this.close(p, "manual", Date.now());
+    if (!p || this.halted) return false;
+    await this.close(p, "manual", Date.now());
+    return !this.halted;
   }
 }

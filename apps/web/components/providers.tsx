@@ -1,5 +1,6 @@
 "use client";
 
+import { MoneyError } from "@/lib/terminal/engine";
 import type { Wallet } from "@wallet-standard/base";
 import { AnimatePresence, motion, MotionConfig } from "framer-motion";
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
@@ -171,8 +172,9 @@ export function Providers({ children, hosted = false, framed = false, ask = null
       try {
         await backend!.act(a);
         return true;
-      } catch {
-        say("loss", t("Дію не виконано. Перевірте суму та спробуйте ще раз.", "That did not go through. Check the amount and try again."));
+      } catch (e) {
+        if (e instanceof MoneyError && e.code === "price") say("loss", t("Для цієї монети зараз немає ціни, тож продати її чесно не можна. Спробуйте за хвилину.", "There is no price for this coin right now, so it cannot be sold honestly. Try again in a minute."));
+        else say("loss", t("Дію не виконано. Перевірте суму та спробуйте ще раз.", "That did not go through. Check the amount and try again."));
         return false;
       }
     },

@@ -5,6 +5,10 @@ import type { Pair } from "./types";
 
 export type Candidate = { pair: Pair; f: Features; spreadPct: number; held: boolean };
 export const CANDIDATES = 8;
+/** Score from which the rules buy, and the same in the bold style. */
+export const ENTRY_SCORE = 72;
+export const BOLD_SCORE = 62;
+export const buyScore = ({ bold }: Pick<Limits, "bold">) => (bold ? BOLD_SCORE : ENTRY_SCORE);
 
 /** Code narrows 200 pairs to a handful before any model is asked. */
 export function shortlist(all: Candidate[], { sideways, maxPositions }: Pick<Limits, "sideways" | "maxPositions">, rules: Rules = RULES): Candidate[] {
@@ -34,7 +38,7 @@ export function objections(c: Candidate): RiskCode[] {
 }
 
 /** Rule-based proposals. They trade when no Claude key is set, and in the backtest. */
-export function ruleProposals(list: Candidate[], equity: number, { maxTradeUsd, sideways }: Pick<Limits, "maxTradeUsd" | "sideways">, rules: Rules = RULES): Proposal[] {
+export function ruleProposals(list: Candidate[], equity: number, { maxTradeUsd, sideways, bold }: Pick<Limits, "maxTradeUsd" | "sideways" | "bold">, rules: Rules = RULES): Proposal[] {
   return list.map((c) => {
     const { pair, f, held } = c;
     if (sideways && rules.regime && cheapInRange(f)) {
@@ -45,7 +49,7 @@ export function ruleProposals(list: Candidate[], equity: number, { maxTradeUsd, 
       };
     }
     const risk = stopDistance(f);
-    const buy = !held && f.score >= 72 && f.rsi < 76;
+    const buy = !held && f.score >= buyScore({ bold }) && f.rsi < 76;
     return {
       mint: pair.mint,
       action: buy ? "buy" : "hold",

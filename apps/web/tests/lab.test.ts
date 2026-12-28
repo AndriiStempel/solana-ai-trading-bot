@@ -89,7 +89,10 @@ describe("the account", () => {
     lab.pause();
     await lab.watch(NOW + 60_000);
     expect(lab.state!.open).toHaveLength(1);
-    await lab.watch(NOW + 31 * 60_000);
+    /* A laptop that slept for an hour proves nothing about the coin. */
+    await lab.watch(NOW + 61 * 60_000);
+    expect(lab.state!.open).toHaveLength(1);
+    for (let i = 1; i <= 30; i++) await lab.watch(NOW + (61 + i) * 60_000);
     expect(lab.state!.closed[0]).toMatchObject({ reason: "gone", exit: 0 });
     expect(lab.state!.closed[0].pnl).toBeCloseTo(-100.01);
   });

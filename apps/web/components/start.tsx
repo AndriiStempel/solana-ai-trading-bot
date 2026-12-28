@@ -45,6 +45,7 @@ function StartBody({ backend }: { backend: BrowserBackend }) {
   const shown = amount ?? 0;
   const star = starOf(shown);
   const { riskPct, maxOpenRiskPct, maxPositions } = view!.state.limits;
+  const [bold, setBold] = useState(true);
   const nearest = STEPS.reduce((best, s, i) => (Math.abs(s - shown) < Math.abs(STEPS[best] - shown) ? i : best), 0);
   const money = (n: number) => usd(lang, n, n < 10 && !Number.isInteger(n) ? 2 : 0);
   const change = (v: string) => (setText(v), setWaiting(false));
@@ -52,9 +53,9 @@ function StartBody({ backend }: { backend: BrowserBackend }) {
     if (!ok) return;
     if (!backend.priced()) return setWaiting(true);
     try {
-      backend.begin(amount);
+      backend.begin(amount, bold);
       setPanel(null);
-      say("plain", t(`Бот стартував із ${money(amount)}. Він шукає перший сильний сигнал.`, `The bot started with ${money(amount)}. It is looking for the first strong signal.`));
+      say("plain", t(`Бот стартував із ${money(amount)}. Він шукає перший сигнал.`, `The bot started with ${money(amount)}. It is looking for the first signal.`));
     } catch {
       setWaiting(true);
     }
@@ -82,7 +83,11 @@ function StartBody({ backend }: { backend: BrowserBackend }) {
       <div className="grid grid-cols-4 gap-2">
         {STARS.map((s) => <button key={s.from} type="button" aria-pressed={shown === s.from} onClick={() => change(String(s.from))} className={cx("num min-h-11 rounded-md border text-[15px] font-semibold", shown === s.from ? "border-violet bg-violet-deep text-ink" : "border-line text-soft hover:text-ink")}>{money(s.from)}</button>)}
       </div>
-      <p className="mb-4 mt-4 text-soft">{ok ? t(`До ${maxPositions} угод одночасно. За стопами одна угода ризикує приблизно ${money((amount * riskPct) / 100)}, усі разом до ${money((amount * maxOpenRiskPct) / 100)}.`, `Up to ${maxPositions} trades at once. At its stop one trade risks about ${money((amount * riskPct) / 100)}, all together up to ${money((amount * maxOpenRiskPct) / 100)}.`) : t("Введіть суму в цих межах.", "Enter a sum within these limits.")}</p>
+      <div role="group" aria-label={t("Стиль торгівлі", "Trading style")} className="mt-4 grid grid-cols-2 gap-2">
+        {([[true, t("Сміливий", "Bold"), t("Частіше відкриває позиції", "Opens positions more often")], [false, t("Обережний", "Careful"), t("Чекає на сильні сигнали", "Waits for strong signals")]] as const).map(([v, name, hint]) => <button key={name} type="button" aria-pressed={bold === v} onClick={() => setBold(v)} className={cx("rounded-md border px-3 py-2 text-left", bold === v ? "border-violet bg-violet-deep text-ink" : "border-line text-soft hover:text-ink")}><b className="block">{name}</b><span className="text-[15px]">{hint}</span></button>)}
+      </div>
+      <p className="mb-0 mt-2 text-[15px] text-mute">{t("На минулих тижнях обидва стилі частіше програвали, сміливий більше.", "On past weeks both styles lost more often than not, the bold one more.")}</p>
+      <p className="mb-4 mt-3 text-soft">{ok ? t(`До ${maxPositions} угод одночасно. За стопами одна угода ризикує приблизно ${money((amount * riskPct) / 100)}, усі разом до ${money((amount * maxOpenRiskPct) / 100)}.`, `Up to ${maxPositions} trades at once. At its stop one trade risks about ${money((amount * riskPct) / 100)}, all together up to ${money((amount * maxOpenRiskPct) / 100)}.`) : t("Введіть суму в цих межах.", "Enter a sum within these limits.")}</p>
       <Button type="submit" className="w-full" disabled={!ok || waiting}><Play size={18} aria-hidden />{waiting ? t("Отримую свіжі ціни…", "Getting current prices…") : ok ? t(`Запустити бота з ${money(amount)}`, `Start the bot with ${money(amount)}`) : t("Запустити бота", "Start the bot")}</Button>
       <p className="mb-0 text-center text-[15px] text-mute">{t("Відлік почнеться з цієї хвилини, на живих цінах. Можливий і плюс, і мінус.", "It counts from this minute, on live prices. It can end in profit or in loss.")}</p>
     </form>
