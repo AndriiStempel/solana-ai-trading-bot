@@ -15,8 +15,12 @@ export type Rules = {
   pace: boolean;
   /** Rest after a deep fall of the account, and for a pair that keeps losing. The ideas come from Freqtrade's protections; the code is our own. */
   guards: boolean;
+  /** Leaves a rebound trade that is `loss` below its entry after `hours`. */
+  cut?: { hours: number; loss: number };
+  /** Gives the place of the worst rebound trade, if it is at least `loss` down after `hours`, to a new signal that finds no room. */
+  swap?: { hours: number; loss: number };
 };
-export const RULES: Rules = { sizing: true, edge: true, regime: true, groups: true, pace: true, guards: true };
+export const RULES: Rules = { sizing: true, edge: true, regime: true, groups: true, pace: true, guards: true, swap: { hours: 3, loss: 0.04 } };
 export const OLD_RULES: Rules = { sizing: false, edge: false, regime: false, groups: false, pace: false, guards: false };
 
 /* Fixed on 28 December 2026, before the rules were run on any data. */

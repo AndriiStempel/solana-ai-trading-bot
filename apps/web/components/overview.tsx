@@ -138,7 +138,7 @@ function ConnectCard() {
     );
   return (
     <button type="button" onClick={() => setPanel("wallet")} className={buttonClass("primary", "min-h-16 w-full !justify-start gap-4 !rounded-xl !px-4 text-left")}>
-      <Wallet className="shrink-0" aria-hidden /><span><b className="block text-lg leading-tight">{t("Підключити гаманець", "Connect wallet")}</b><span className="font-normal">{t("Phantom, лише перегляд балансу", "Phantom, balance view only")}</span></span>
+      <Wallet className="shrink-0" aria-hidden /><span><b className="block text-lg leading-tight">{t("Підключити гаманець", "Connect wallet")}</b><span className="font-normal">{t("Один дотик у Phantom. Кошти лишаються у вас", "One tap in Phantom. Your funds stay with you")}</span></span>
     </button>
   );
 }

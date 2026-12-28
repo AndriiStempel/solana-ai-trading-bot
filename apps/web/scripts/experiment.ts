@@ -55,7 +55,13 @@ const run = (rec: Recording, rules: Rules, limits: Limits): Outcome => {
   const hourly = curve.slice(0, -1).map((c) => c.bot);
   const pnl = closed.map((c) => c.pnl);
   runs.push({ hourly, pnl, quality: quality(hourly, pnl) });
-  return { ret, hold, drawdown, trades, wins, costs, quality: quality(hourly, pnl), from, to, review: review(closed), strategies: { trend: tally("trend"), range: tally("range"), rebound: tally("rebound") }, luck: luck(closed), curve: curve.filter((_, i) => i % step === 0 || i === curve.length - 1).map((c) => ({ t: c.t, bot: Math.round(c.bot), hold: Math.round(c.hold) })) };
+  const mean = (xs: number[]) => (xs.length ? xs.reduce((a, x) => a + x, 0) / xs.length : 0);
+  const shares = closed.map((c) => c.pnl / c.cost);
+  /* Whole calendar months, by the account value at their ends. */
+  const month = (t: number) => new Date(t).toISOString().slice(0, 7);
+  const ends = [...new Map(curve.map((c) => [month(c.t), c.bot])).values()];
+  const months = ends.map((v, i) => v - (i ? ends[i - 1] : curve[0].bot)).filter((x) => x !== 0);
+  return { avgWin: mean(shares.filter((x) => x > 0)), avgLoss: mean(shares.filter((x) => x <= 0)), months: [months.filter((x) => x > 0).length, months.length], ret, hold, drawdown, trades, wins, costs, quality: quality(hourly, pnl), from, to, review: review(closed), strategies: { trend: tally("trend"), range: tally("range"), rebound: tally("rebound") }, luck: luck(closed), curve: curve.filter((_, i) => i % step === 0 || i === curve.length - 1).map((c) => ({ t: c.t, bot: Math.round(c.bot), hold: Math.round(c.hold) })) };
 };
 /** The rest after losses came last, so the older runs stay as they were. */
 const UNGUARDED = { ...RULES, guards: false };
@@ -63,8 +69,9 @@ const names = ["sizing", "edge", "regime", "groups", "pace", "guards"] as const;
 const each = <T>(f: (rec: Recording) => T) => ({ november: f(spans.november), december: f(spans.december), week: f(spans.week) });
 const all = (rules: Rules, limits = SIX_LIMITS) => each((rec) => run(rec, rules, limits));
 const sideways = { ...SIX_LIMITS, sideways: true };
+const later = unseen();
 const out: Experiment = {
-  made: Date.now(), pairs: spans.november.tracks.size, before: all(OLD_RULES), after: all(RULES, DEFAULT_LIMITS), bold: all(RULES, BOLD_LIMITS), rebound: all(RULES, REBOUND_LIMITS), unseen: run(unseen(), RULES, REBOUND_LIMITS), unguarded: all(UNGUARDED, DEFAULT_LIMITS), six: all(UNGUARDED), sideways: all(UNGUARDED, sideways),
+  made: Date.now(), pairs: spans.november.tracks.size, before: all(OLD_RULES), after: all(RULES, DEFAULT_LIMITS), bold: all(RULES, BOLD_LIMITS), rebound: all(RULES, REBOUND_LIMITS), unseen: run(later, RULES, REBOUND_LIMITS), kept: run(later, { ...RULES, swap: undefined }, REBOUND_LIMITS).ret, unguarded: all(UNGUARDED, DEFAULT_LIMITS), six: all(UNGUARDED), sideways: all(UNGUARDED, sideways),
   single: Object.fromEntries(names.map((n) => [n, each((rec) => run(rec, { ...OLD_RULES, [n]: true }, sideways).ret)])) as Experiment["single"],
 };
 writeFileSync("public/experiment.json", JSON.stringify(out));
@@ -81,6 +88,6 @@ for (const k of ["november", "december", "week"] as const) for (const w of ["bef
   const r = out[w][k];
   console.log(k, w, pct(r.ret), "SOL", pct(r.hold), "drawdown", pct(r.drawdown), `${r.wins}/${r.trades}`, "costs", r.costs.toFixed(0), JSON.stringify(r.strategies), "luck", r.luck.join(), new Date(r.from).toISOString(), new Date(r.to).toISOString());
 }
-{ const r = out.unseen; console.log("unseen rebound", pct(r.ret), "SOL", pct(r.hold), "drawdown", pct(r.drawdown), `${r.wins}/${r.trades}`, "costs", r.costs.toFixed(0), "luck", r.luck.join(), new Date(r.from).toISOString(), new Date(r.to).toISOString()); }
+{ const r = out.unseen; console.log("unseen rebound", "without swaps", pct(out.kept), "months", r.months.join("/"), "avg", pct(r.avgWin), pct(r.avgLoss), pct(r.ret), "SOL", pct(r.hold), "drawdown", pct(r.drawdown), `${r.wins}/${r.trades}`, "costs", r.costs.toFixed(0), "luck", r.luck.join(), new Date(r.from).toISOString(), new Date(r.to).toISOString()); }
 for (const n of names) console.log("only", n, pct(out.single[n].november), pct(out.single[n].december), pct(out.single[n].week));
 console.log(out.pairs, "pairs");

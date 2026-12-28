@@ -1,15 +1,25 @@
 "use client";
 
-import { Check, X } from "lucide-react";
+import { Check, Wallet, X } from "lucide-react";
 import Link from "next/link";
+import { useEffect, useState } from "react";
+import { day, short, signedPct } from "@/lib/format";
+import type { Experiment, Outcome } from "@/lib/terminal/experiment";
 import { phaseText } from "@/lib/terminal/text";
 import { Core } from "./core";
 import { useStore } from "./providers";
 import { Logo } from "./shell";
-import { buttonClass, cx } from "./ui";
+import { Dialogs } from "./tx-dialogs";
+import { buttonClass, cx, tone } from "./ui";
 
 export function Landing() {
-  const { t, view } = useStore();
+  const { t, lang, view, linked, setPanel, framed } = useStore();
+  const [past, setPast] = useState<Outcome | null>(null);
+  useEffect(() => {
+    let on = true;
+    fetch(framed ? "experiment.json" : "/experiment.json").then((r) => r.json()).then((x: Experiment) => on && setPast(x.unseen ?? null)).catch(() => {});
+    return () => void (on = false);
+  }, [framed]);
   const wrap = "mx-auto max-w-[1240px] px-4 sm:px-6";
   const h2 = "m-0 mb-7 text-[clamp(24px,3.4vw,38px)] leading-[1.12]";
   const link = "text-soft no-underline hover:text-ink";
@@ -26,18 +36,28 @@ export function Landing() {
           <div>
             <h1 className="m-0 text-[clamp(32px,4.6vw,56px)] leading-[1.08]">{t("200 пар Solana. Один бот, який за ними стежить.", "200 Solana pairs. One bot watching them.")}</h1>
             <p className="mb-7 mt-5 max-w-[52ch] text-xl text-soft">{t("Він оцінює реальний ринок, сам відкриває і закриває угоди та пояснює кожну. Поки що на віртуальні гроші, щоб ви побачили результат до того, як ризикувати.", "It scores the real market, opens and closes trades itself and explains each one. For now with virtual money, so you see the results before risking anything.")}</p>
+            <div className="flex flex-wrap gap-3">
             <Link href="/terminal" className={buttonClass("primary", "min-h-13 px-7 text-lg no-underline")}>{view && !view.state.vault ? t("Запустити демо", "Start the demo") : t("Відкрити термінал", "Open the terminal")}</Link>
+            <button type="button" onClick={() => setPanel("wallet")} className={buttonClass("quiet", "min-h-13 px-6 text-lg")}><Wallet size={20} className={linked ? "text-gain" : "text-peach"} aria-hidden />{linked ? short(linked.address) : t("Підключити гаманець", "Connect wallet")}</button>
+            </div>
+            <p className="mb-0 mt-3 text-base text-mute">{t("Гаманець потрібен лише для перегляду балансу. Демо працює і без нього.", "The wallet is only for viewing your balance. The demo works without it.")}</p>
           </div>
           <div>
             <Core className="h-[clamp(300px,42vw,520px)]" />
             <p className="m-0 text-center text-soft">{view && <><b className="text-peach">{view.state.vault ? phaseText(t, view.phase) : t("Чекає на запуск", "Waiting for you to start")}.</b> {t(`Кожна точка це одна з ${view.rows.length} пар.`, `Each dot is one of ${view.rows.length} pairs.`)}</>}</p>
           </div>
         </section>
+        {past && <section id="results" className={cx(wrap, "pb-14 lg:pb-20")}>
+          <div className="grid gap-x-12 gap-y-6 rounded-xl bg-panel p-6 sm:p-8 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.5fr)]">
+            <div><h2 className="m-0 text-[clamp(22px,2.6vw,30px)] leading-tight">{t("Перевірка правил на минулих цінах", "The rules tested on past prices")}</h2><p className="mb-0 mt-3 text-soft">{`${day(lang, past.from)} – ${day(lang, past.to)}. `}{t("Розрахунок на реальних цінах із комісіями. Він може бути везінням і нічого не обіцяє.", "Computed on real prices with fees. It may be luck and promises nothing.")}</p><Link href="/results" className="mt-2 inline-flex min-h-11 items-center font-semibold text-violet hover:text-ink">{t("Усі періоди, зі збитковими", "All periods, losing ones too")}</Link></div>
+            <dl className="num m-0 grid grid-cols-2 gap-x-8 gap-y-6">{([[t("Бот", "Bot"), past.ret], [t("Тримати SOL", "Holding SOL"), past.hold], [t("Найглибше падіння рахунку", "Deepest fall of the account"), -past.drawdown]] as const).map(([k, v]) => <div key={k}><dt className="text-base leading-tight text-soft">{k}</dt><dd className={cx("display m-0 mt-1 text-[clamp(24px,2.6vw,34px)]", tone(v))}>{signedPct(lang, v)}</dd></div>)}<div><dt className="text-base leading-tight text-soft">{t("Угод із прибутком", "Winning trades")}</dt><dd className="display m-0 mt-1 text-[clamp(24px,2.6vw,34px)]">{Math.round((past.wins / past.trades) * 100)}%</dd></div></dl>
+          </div>
+        </section>}
         <section id="how" className="bg-violet-deep">
           <div className={cx(wrap, "py-14 lg:py-20")}>
             <h2 className={h2}>{t("Що відбувається кожні 15 хвилин", "What happens every 15 minutes")}</h2>
             <ol className="m-0 grid list-none gap-x-8 gap-y-8 p-0 sm:grid-cols-2 lg:grid-cols-4">
-              {[[t("Код рахує", "Code computes"), t("Тренд, імпульс, об'єм, волатильність і глибину для кожної пари. Лише за закритими свічками.", "Trend, momentum, volume, volatility and depth for every pair, from closed candles only.")], [t("Правила вибирають", "The rules choose"), t("До восьми найсильніших кандидатів отримують рішення: купити чи чекати, з причиною. На власному сервері рішення може приймати Claude або Grok.", "Up to eight of the strongest candidates get a verdict: buy or wait, with a reason. On your own server Claude or Grok can decide instead.")], [t("Ризик-модуль пропускає або ні", "The risk module decides"), t("Він рахує суму з дозволеного збитку й робить близько 20 перевірок. Не пройшла хоч одна, угоди не буде.", "It sizes the trade from the allowed loss and runs about 20 checks. If one fails, there is no trade.")], [t("Код стежить за виходом", "Code watches the exit"), t("Stop-loss, take-profit, trailing stop і час. Скасувати їх рішення бота не може.", "Stop-loss, take-profit, trailing stop and time. No decision of the bot can cancel them.")]].map(([a, b]) => <li key={a} className="border-t-2 border-peach pt-4"><h3 className="m-0 mb-1.5 text-xl font-bold">{a}</h3><p className="m-0 text-[#d5cbe0]">{b}</p></li>)}
+              {[[t("Код рахує", "Code computes"), t("Тренд, імпульс, об'єм, волатильність і глибину для кожної пари. Лише за закритими свічками.", "Trend, momentum, volume, volatility and depth for every pair, from closed candles only.")], [t("Правила вибирають", "The rules choose"), t("До восьми найсильніших кандидатів отримують рішення: купити чи чекати, з причиною. На власному сервері рішення може приймати Claude або Grok.", "Up to eight of the strongest candidates get a verdict: buy or wait, with a reason. On your own server Claude or Grok can decide instead.")], [t("Ризик-модуль пропускає або ні", "The risk module decides"), t("Він рахує суму з дозволеного збитку й робить близько 20 перевірок. Не пройшла хоч одна, угоди не буде.", "It sizes the trade from the allowed loss and runs about 20 checks. If one fails, there is no trade.")], [t("Код стежить за виходом", "Code watches the exit"), t("Stop-loss, take-profit і час. Найгіршу позицію закриває, коли новому сигналу бракує місця. Скасувати їх рішення бота не може.", "Stop-loss, take-profit and time. It closes the worst position when a new signal finds no room. No decision of the bot can cancel them.")]].map(([a, b]) => <li key={a} className="border-t-2 border-peach pt-4"><h3 className="m-0 mb-1.5 text-xl font-bold">{a}</h3><p className="m-0 text-[#d5cbe0]">{b}</p></li>)}
             </ol>
           </div>
         </section>
@@ -63,6 +83,7 @@ export function Landing() {
         </section>
       </main>
       <footer className={cx(wrap, "flex flex-wrap items-center justify-between gap-6 py-9")}><Logo /><p className="m-0 text-mute">{t("Не є фінансовою порадою.", "Not financial advice.")}</p><Link href="/terminal" className={buttonClass("primary", "no-underline")}>{t("Відкрити термінал", "Open the terminal")}</Link></footer>
+      <Dialogs />
     </>
   );
 }

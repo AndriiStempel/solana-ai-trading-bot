@@ -1,6 +1,6 @@
 "use client";
 
-import { Check, ExternalLink } from "lucide-react";
+import { Check, ExternalLink, Eye, Lock, ShieldCheck } from "lucide-react";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { dateTime, num, parseAmount, short, usd } from "@/lib/format";
 import { equity, type Market } from "@/lib/terminal/engine";
@@ -141,8 +141,20 @@ function WalletLog() {
   );
 }
 
+/** What connecting does and does not do, said before the button. */
+function Promises() {
+  const { t } = useStore();
+  return (
+    <ul className="m-0 mb-5 grid list-none gap-3 p-0">
+      {([[Eye, "text-gain", t("Сайт побачить адресу й публічний баланс", "The site will see your address and public balance"), t("Щоб показати їх поруч із віртуальним рахунком.", "To show them next to the virtual account.")],
+        [Lock, "text-peach", t("Витратити ваші кошти сайт не може", "The site cannot spend your funds"), t("Бот торгує лише віртуальними грошима, запитів на підпис немає.", "The bot trades virtual money only, and there are no signature requests.")],
+        [ShieldCheck, "text-violet", t("Seed-фразу не вводьте ніде", "Never type your seed phrase anywhere"), t("Ми ніколи не просимо ні її, ні приватний ключ.", "We never ask for it or for a private key.")]] as const).map(([Icon, color, name, note]) => <li key={name} className="flex gap-3"><Icon size={22} className={cx("mt-0.5 shrink-0", color)} aria-hidden /><span><b className="block leading-snug">{name}</b><span className="text-[15px] text-soft">{note}</span></span></li>)}
+    </ul>
+  );
+}
+
 function WalletBody() {
-  const { t, lang, linked, link, unlink, refreshBalance, framed } = useStore();
+  const { t, lang, linked, link, unlink, refreshBalance, framed, setPanel, say } = useStore();
   const [, again] = useState(0);
   const [error, setError] = useState(false);
   const [busy, setBusy] = useState("");
@@ -157,6 +169,7 @@ function WalletBody() {
         <p className="text-soft">{t("Справжній баланс у mainnet, лише перегляд. Бот до цих коштів не має доступу, а сайт не просить підписів.", "The real mainnet balance, view only. The bot cannot reach these funds and the site asks for no signatures.")}</p>
         <a className="flex min-h-10 items-center gap-2 text-violet" href={`https://solscan.io/account/${address}`} target="_blank" rel="noreferrer">{t("Відкрити в Solscan", "Open in Solscan")}<ExternalLink size={16} aria-hidden /></a>
         <div className="mt-3 grid grid-cols-2 gap-3"><Button look="quiet" onClick={refreshBalance}>{t("Оновити баланс", "Refresh balance")}</Button><Button look="danger" onClick={unlink}>{t("Відключити", "Disconnect")}</Button></div>
+        <Button className="mt-3 w-full" onClick={() => setPanel(null)}>{t("Готово", "Done")}</Button>
         <WalletLog />
       </>
     );
@@ -164,10 +177,10 @@ function WalletBody() {
   const found = solanaWallets();
   return (
     <>
-      <p className="mt-0 text-soft">{t("Сайт побачить адресу й публічний баланс. Seed-фразу чи приватний ключ не вводьте ніде, ми їх ніколи не просимо.", "The site sees your address and public balance. Never type a seed phrase or private key anywhere; we never ask for them.")}</p>
-      {found.map((w) => <button key={w.name} type="button" disabled={!!busy} onClick={() => { setBusy(w.name); setError(false); link(w).catch(() => setError(true)).finally(() => setBusy("")); }} className="mb-2 flex min-h-14 w-full items-center gap-3 rounded-md border border-line px-4 font-semibold hover:bg-raised"><img src={w.icon} alt="" width="28" height="28" className="rounded" />{busy === w.name ? t("Підтвердьте в гаманці…", "Confirm in the wallet…") : w.name}</button>)}
-      {!found.length && <><p>{t("Гаманця Solana в цьому браузері не знайдено.", "No Solana wallet was found in this browser.")}</p><a className={buttonClass("primary", "w-full no-underline sm:hidden")} href={phantomLink()}>{t("Відкрити в Phantom", "Open in Phantom")}</a><a className={buttonClass("primary", "hidden w-full no-underline sm:inline-flex")} href="https://phantom.com/download" target="_blank" rel="noreferrer">{t("Встановити Phantom", "Install Phantom")}</a></>}
-      {error && <p className="mb-0 text-loss">{t("Підключення скасовано в гаманці.", "The connection was cancelled in the wallet.")}</p>}
+      <Promises />
+      {found.map((w) => <button key={w.name} type="button" disabled={!!busy} onClick={() => { setBusy(w.name); setError(false); link(w).then(() => say("gain", t(`${w.name} підключено`, `${w.name} connected`))).catch(() => setError(true)).finally(() => setBusy("")); }} className="mb-2 flex min-h-14 w-full items-center gap-3 rounded-md bg-violet-strong px-4 text-lg font-semibold text-white hover:bg-[#7a5cea] disabled:opacity-70"><img src={w.icon} alt="" width="28" height="28" className="rounded" />{busy === w.name ? t("Підтвердьте в гаманці…", "Confirm in the wallet…") : t(`Підключити ${w.name}`, `Connect ${w.name}`)}</button>)}
+      {!found.length && <><p className="text-soft"><span className="sm:hidden">{t("Phantom відкриє цей сайт у себе, і підключення займе один дотик.", "Phantom will open this site inside its app, where connecting takes one tap.")}</span><span className="hidden sm:inline">{t("Гаманця в цьому браузері не знайдено. Встановіть Phantom і оновіть сторінку.", "No wallet was found in this browser. Install Phantom and refresh the page.")}</span></p><a className={buttonClass("primary", "w-full no-underline sm:hidden")} href={phantomLink()}>{t("Відкрити в Phantom", "Open in Phantom")}</a><a className={buttonClass("primary", "w-full no-underline max-sm:hidden")} href="https://phantom.com/download" target="_blank" rel="noreferrer">{t("Встановити Phantom", "Install Phantom")}</a></>}
+      {error && <p className="mb-0 text-loss">{t("Підключення скасовано в гаманці. Можна спробувати ще раз, нічого не сталося.", "The connection was cancelled in the wallet. Nothing happened; you can try again.")}</p>}
       <WalletLog />
     </>
   );

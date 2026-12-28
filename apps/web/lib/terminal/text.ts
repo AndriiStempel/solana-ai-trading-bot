@@ -46,7 +46,7 @@ const RISK: Record<RiskCode, Words> = {
 const REGIME: Record<Regime, Words> = { up: ["тренд угору", "uptrend"], down: ["тренд униз", "downtrend"], range: ["рух убік", "sideways"] };
 const VERDICT: Record<Verdict, Words> = { won: ["Прибуткова", "Won"], market: ["Ринок", "Market"], costs: ["Витрати", "Costs"], early: ["Ранній вихід", "Early exit"], pick: ["Вибір бота", "The bot's choice"] };
 const EXIT: Record<ExitReason, Words> = {
-  stop: ["Stop-loss", "Stop-loss"], take: ["Take-profit", "Take-profit"], trail: ["Trailing stop", "Trailing stop"], time: ["Вийшов час", "Time limit"], signal: ["Сигнал зламався", "Signal broke"],
+  stop: ["Stop-loss", "Stop-loss"], take: ["Take-profit", "Take-profit"], trail: ["Trailing stop", "Trailing stop"], time: ["Вийшов час", "Time limit"], cut: ["Не відскочила вчасно", "No rebound in time"], swap: ["Поступилась новому сигналу", "Made room for a new signal"], signal: ["Сигнал зламався", "Signal broke"],
   liquidity: ["Впала ліквідність", "Liquidity fell"], ai: ["Рішення AI", "AI decision"], manual: ["Закрито вручну", "Closed by hand"], withdraw: ["Продано для виводу", "Sold to withdraw"],
 };
 const KIND: Record<Kind, Words> = { major: ["Основні", "Majors"], meme: ["Меми", "Memes"], defi: ["DeFi", "DeFi"], stock: ["Акції", "Stocks"], other: ["Інші", "Other"] };
@@ -73,7 +73,7 @@ export const whyText = (t: T, d: Pick<Decision, "why" | "codes">) => d.why || `$
 export const whyNotText = (t: T, d: Pick<Decision, "whyNot" | "against">) => d.whyNot || `${cap(d.against.map((c) => riskText(t, c)).join(", "))}.`;
 
 export const STYLE: Record<Style, { name: Words; hint: Words }> = {
-  rebound: { name: ["Відскок", "Rebound"], hint: ["Купує ліквідні монети після різкого падіння і продає за добу. Угод мало.", "Buys liquid coins after a sharp fall and sells a day later. Few trades."] },
+  rebound: { name: ["Відскок", "Rebound"], hint: ["Купує ліквідні монети після різкого падіння і продає за добу. Найгіршу позицію закриває, коли є новий сигнал.", "Buys liquid coins after a sharp fall and sells a day later. Closes the worst position when a new signal comes."] },
   careful: { name: ["Обережний тренд", "Careful trend"], hint: ["Купує сильний ріст. На минулих тижнях частіше програвав.", "Buys strong rises. Lost more often than not on past weeks."] },
   bold: { name: ["Сміливий тренд", "Bold trend"], hint: ["Угод найбільше. На минулих тижнях програв найбільше.", "The most trades. Lost the most on past weeks."] },
 };

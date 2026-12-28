@@ -86,7 +86,7 @@ export type CheckId = "confidence" | "fresh" | "token" | "stop" | "reward" | "si
 export type Check = { id: CheckId; ok: boolean };
 export type Author = "rules" | "claude" | "grok";
 export type Decision = Omit<Proposal, "mint"> & { id: string; t: number; mint: string; sym: string; by: Author; score: number; rsi: number; checks: Check[]; /** Loss at the stop, costs included. */ worstUsd: number; outcome: "opened" | "closed" | "hold" | "blocked" };
-export type ExitReason = "stop" | "take" | "trail" | "time" | "signal" | "liquidity" | "ai" | "manual" | "withdraw";
+export type ExitReason = "stop" | "take" | "trail" | "time" | "cut" | "swap" | "signal" | "liquidity" | "ai" | "manual" | "withdraw";
 export type Position = { id: string; mint: string; sym: string; units: number; cost: number; entry: number; stop: number; take: number; risk: number; peak: number; openedAt: number; entryLiq: number; by: Author; strategy: Strategy; kind: Kind; /** Price on screen when the trade was decided; entry is what the fill cost. */ quoted: number; sol: number };
 export type Closed = Position & { exit: number; proceeds: number; pnl: number; closedAt: number; reason: ExitReason; exitQuoted: number; solExit: number; /** Highest price in the hours after the exit. */ highAfter: number };
 export type Move = { id: string; t: number; kind: "deposit" | "withdraw"; sym: string; amount: number; usd: number };
@@ -264,8 +264,11 @@ function sized(s: State, p: Proposal, q: Quote, value: number): number {
   return Math.max(0, Math.floor(usd));
 }
 
+/** The trade has had its time and is still this far under water. */
+const failing = (p: Position, price: number, now: number, r: { hours: number; loss: number }) => p.strategy === "rebound" && now - p.openedAt >= r.hours * HOUR && price <= p.entry * (1 - r.loss);
+
 /** Exits. Plain code on every price update; the model has no say in whether a stop fires. */
-export function manage(s0: State, m: Market): State {
+export function manage(s0: State, m: Market, rules: Rules = RULES): State {
   let s = watchClosed(s0, m);
   for (const p of s0.positions) {
     const q = m.quote(p.mint);
@@ -278,6 +281,7 @@ export function manage(s0: State, m: Market): State {
       q.price <= stop ? (stop > p.stop || p.stop > p.entry - p.risk + 1e-12 ? "trail" : "stop")
       : q.price >= p.take ? "take"
       : q.liq < p.entryLiq * 0.6 ? "liquidity"
+      : rules.cut && failing(p, q.price, m.now, rules.cut) ? "cut"
       : m.now - p.openedAt >= s.limits.maxHoldHours * HOUR ? "time"
       : null;
     if (reason) s = closePosition(s, p.id, m, reason);
@@ -344,8 +348,8 @@ export function runCycle(s0: State, cycle: number, by: Author, proposals: Propos
   }
   proposals.forEach((raw, i) => {
     const q = m.quote(raw.mint);
-    const p = rules.sizing && q && raw.action === "buy" ? { ...raw, sizeUsd: sized(s, raw, q, equity(s, m)) } : raw;
-    const base = { ...p, id: `${cycle}-${i}`, t: m.now, sym: q?.sym ?? "?", by, score: q?.features?.score ?? 0, rsi: Math.round(q?.features?.rsi ?? 50), worstUsd: q && p.action === "buy" ? worst(p, q) : 0 };
+    let p = rules.sizing && q && raw.action === "buy" ? { ...raw, sizeUsd: sized(s, raw, q, equity(s, m)) } : raw;
+    let base = { ...p, id: `${cycle}-${i}`, t: m.now, sym: q?.sym ?? "?", by, score: q?.features?.score ?? 0, rsi: Math.round(q?.features?.rsi ?? 50), worstUsd: q && p.action === "buy" ? worst(p, q) : 0 };
     const log = (checks: Check[], outcome: Decision["outcome"]) => (s = { ...s, decisions: cap([{ ...base, checks, outcome }, ...s.decisions], 300) });
     const held = s.positions.find((x) => x.mint === p.mint);
     if (p.action === "sell" && held) {
@@ -353,7 +357,25 @@ export function runCycle(s0: State, cycle: number, by: Author, proposals: Propos
       return log([], "closed");
     }
     if (p.action !== "buy") return log([], "hold");
-    const checks = check(s, p, m, rules);
+    let checks = check(s, p, m, rules);
+    const blocked = checks.filter((c) => !c.ok).map((c) => c.id);
+    if (rules.swap && p.strategy === "rebound" && blocked.length && blocked.every((id) => id === "slots" || id === "kind" || id === "openrisk" || id === "cash" || id === "size")) {
+      const { swap } = rules;
+      const down = (x: Position) => m.quote(x.mint)!.price / x.entry;
+      const [worstNow] = s.positions.filter((x) => { const now = m.quote(x.mint); return !!now && m.now - now.at <= STALE_MS && failing(x, now.price, m.now, swap); }).sort((a, b) => down(a) - down(b));
+      if (worstNow) {
+        const freed = closePosition(s, worstNow.id, m, "swap");
+        const again = { ...raw, sizeUsd: rules.sizing ? sized(freed, raw, q!, equity(freed, m)) : raw.sizeUsd };
+        const next = check(freed, again, m, rules);
+        /* The old trade is given up only if the new one really goes through. */
+        if (next.every((c) => c.ok)) {
+          s = freed;
+          p = again;
+          checks = next;
+          base = { ...base, ...again, worstUsd: worst(again, q!) };
+        }
+      }
+    }
     if (checks.some((c) => !c.ok)) return log(checks, "blocked");
     const fill = q!.price * (1 + q!.impact("buy", p.sizeUsd));
     const pos: Position = {

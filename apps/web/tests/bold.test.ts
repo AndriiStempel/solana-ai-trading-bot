@@ -55,6 +55,31 @@ describe("trading styles", () => {
   });
 });
 
+describe("a bad trade makes room", () => {
+  const f = features({ drop: -4, hour: true });
+  const names = ["A", "B", "C", "D", "E"];
+  const at = (prices: Record<string, number>, now: number) => market(Object.fromEntries(Object.entries({ A: 100, B: 100, C: 100, D: 100, E: 100, NEW: 100, ...prices }).map(([k, price]) => [k, { price, features: f, kind: k === "NEW" ? "meme" : "defi" }])), now, "down");
+  const want = (mint: string) => buy(mint, { strategy: "rebound", stop: 90, take: 130, sizeUsd: 1_000 });
+  const full = run({ ...funded(10_000), limits: { ...e.REBOUND_LIMITS, riskPct: 0.9 } }, names.map(want), at({}, NOW));
+  const next = (prices: Record<string, number>, hours: number, list = [want("NEW")]) => e.runCycle(full, 1 + hours * 4, "rules", list, at(prices, NOW + hours * HOUR));
+  test("the worst one goes when a new signal finds no slot", () => {
+    expect(full.positions).toHaveLength(5);
+    const s = next({ B: 95, C: 93 }, 4);
+    expect(s.closed.map((c) => [c.mint, c.reason])).toEqual([["C", "swap"]]);
+    expect(s.positions.map((p) => p.mint)).toContain("NEW");
+    expect(s.positions).toHaveLength(5);
+  });
+  test("nothing is closed for a small loss, too early or without a signal", () => {
+    expect(next({ C: 97 }, 4).closed).toHaveLength(0);
+    expect(next({ C: 93 }, 2).closed).toHaveLength(0);
+    expect(next({ C: 93 }, 4, []).closed).toHaveLength(0);
+  });
+  test("nothing is closed when the new trade would fail another check", () => {
+    const s = next({ C: 93 }, 4, [buy("NEW", { strategy: "rebound", stop: 80, take: 101 })]);
+    expect(s.closed).toHaveLength(0);
+  });
+});
+
 describe("a coin without a price", () => {
   const s = run(funded(), [buy("AAA")], market({ AAA: { price: 100 } }));
   test("is not sold at the price it was bought for", () => {

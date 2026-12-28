@@ -57,7 +57,7 @@ export class BrowserBackend implements Backend {
 
   constructor() {
     const old = this.load();
-    this.state = old?.state ?? engine.emptyState();
+    this.state = old?.state ?? { ...engine.emptyState(), limits: engine.REBOUND_LIMITS };
     this.seen = old?.seen ?? Date.now();
     this.resumes = newVisit() && !!this.state.vault && this.state.running;
     this.feed.known = new Set(Object.values(POOLS));

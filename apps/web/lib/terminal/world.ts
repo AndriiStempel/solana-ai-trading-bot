@@ -112,7 +112,7 @@ export class Recording {
     const step = BAR / 3;
     for (let t = Math.floor(from / step) * step + step; t <= to; t += step) {
       const m = this.market(t);
-      if (s.positions.length || s.closed.length) s = engine.manage(s, m);
+      if (s.positions.length || s.closed.length) s = engine.manage(s, m, rules);
       if (t % BAR === 0) {
         s = engine.runCycle(s, t / BAR, "rules", s.running ? ruleProposals(this.candidates(s, t, rules), engine.equity(s, m), s.limits, rules) : [], m, rules);
         if (s.vault && (t / BAR) % 4 === 0) s = engine.mark(s, m);
