@@ -364,3 +364,15 @@ test("таймлайн показує кожен день від виходу Op
   await expect(items.first()).toContainText("21");
   await expect(page.getByText(/а не Opus 5\.6/)).toBeVisible();
 });
+
+test("порівняння ідей: угоди, частка плюсів і мінусовий результат видно", async ({ page }) => {
+  const row = (id: string, total: number, closed: number, wins: number) => ({ id, total, drawdown: 0.1, closed, wins, open: 0 });
+  await page.route("**/api/forward", (r) => r.fulfill({ json: { start: Date.UTC(2026, 11, 29), to: Date.UTC(2027, 0, 20), hold: 0.031, ideas: [row("current", -0.042, 31, 14), row("deep", 0.012, 4, 3), row("month", 0, 0, 0)] } }));
+  await page.goto("/results");
+  const rows = page.getByRole("region").or(page.locator("section")).filter({ hasText: "Ідеї на нових цінах" }).getByRole("listitem");
+  await expect(rows).toHaveCount(3);
+  await expect(rows.nth(0)).toContainText("31 зі 100");
+  await expect(rows.nth(0)).toContainText("45%");
+  await expect(rows.nth(0)).toContainText("−4,20%");
+  await expect(rows.nth(2)).toContainText("–");
+});

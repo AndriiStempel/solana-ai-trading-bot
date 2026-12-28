@@ -31,3 +31,25 @@ What stays is not proven by that: these prices are used up.
 From 29 December 2026, 00:00 UTC, every remaining idea and the current style run on the same new candles. An idea passes when it has at least 100 closed trades,
 wins more than 63% of them after costs, ends above zero, and ends above the current style. No idea is judged before 100 trades.
 A changed rule is a new idea and starts from zero. With several ideas running, one can pass by luck, so a pass means a second, equally long run before anything changes in the bot.
+
+## Result on old prices (28 December 2026, `scripts/screen.ts`)
+
+| idea | 2024 | won | 2025 to November 2026 | won |
+|---|---|---|---|---|
+| current | −24.9% | 40.8% of 218 | −64.7% | 42.1% of 1070 |
+| short | −1.4% | 63.4% of 112 | −36.3% | 59.3% of 895 |
+| tide | −8.1% | 59.7% of 181 | −58.5% | 57.0% of 1337 |
+| hedged | −0.5% | 0 of 1 | −41.5% | 49.5% of 944 |
+| month | +13.0% | 52.8% of 72 | −25.4% | 46.0% of 139 |
+| weak | −51.8% | 53.4% of 251 | −28.2% | 56.4% of 495 |
+
+Four ideas lost in both and are dropped: short, tide, hedged, weak. "month" stays by the rule, though it won about half of its trades.
+None of the five looks promising.
+
+Added after this, before any new price: "deep", the choice of the second round in checks/winrate-plan.md, with the same fixed rule. It was not refuted there,
+it only had two trades in 2024. So on new prices run: current, deep, month.
+
+At their past pace 100 trades take about 2 months for current, about 21 months for deep and about 16 months for month.
+
+Data for the new prices: the public daily files of data.binance.vision, which appear about a day later. Rules and start are fixed, so the comparison is
+computed from the candles whenever somebody asks for it and needs no process that runs all the time.
