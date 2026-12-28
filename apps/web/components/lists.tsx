@@ -1,0 +1,116 @@
+"use client";
+
+import { Check, X } from "lucide-react";
+import { useState, type ReactNode } from "react";
+import type { View } from "@/lib/client/backend";
+import { dateTime, num, price, signedPct, signedUsd, time, usd } from "@/lib/format";
+import type { Closed, Decision, Position } from "@/lib/terminal/engine";
+import { checkText, exitText, failText, outcomeText, whyText } from "@/lib/terminal/text";
+import { useStore } from "./providers";
+import { cx, Empty, tone } from "./ui";
+
+const Cell = ({ label, children, className }: { label: string; children: ReactNode; className?: string }) => (
+  <div className={cx("min-w-0", className)}><div className="text-sm text-mute">{label}</div><div className="num truncate font-semibold">{children}</div></div>
+);
+
+/** Distance between stop and target with the price between them, so risk is visible at a glance. */
+function Rail({ p, now }: { p: Position; now: number }) {
+  const k = (v: number) => `${Math.max(0, Math.min(100, ((v - p.stop) / (p.take - p.stop)) * 100))}%`;
+  const { lang } = useStore();
+  return (
+    <div className="num">
+      <div className="relative mt-1 h-2 rounded-full bg-raised">
+        <span className={cx("absolute inset-y-0 rounded-full", now >= p.entry ? "bg-gain" : "bg-loss")} style={{ left: now >= p.entry ? k(p.entry) : k(now), right: `calc(100% - ${now >= p.entry ? k(now) : k(p.entry)})` }} />
+        <span className="absolute -inset-y-1 w-0.5 bg-peach" style={{ left: k(p.entry) }} />
+        <span className="absolute -inset-y-1 w-1 rounded bg-ink" style={{ left: k(now) }} />
+      </div>
+      <div className="mt-1 flex justify-between text-sm"><span className="text-loss">{price(lang, p.stop)}</span><span className="text-gain">{price(lang, p.take)}</span></div>
+    </div>
+  );
+}
+
+export function Positions({ view }: { view: View }) {
+  const { t, lang, act, setPick, setTab, setRadar } = useStore();
+  const rows = new Map(view.rows.map((r) => [r.mint, r]));
+  if (!view.state.positions.length) return <Empty>{t("Відкритих позицій немає. Бот чекає на сильний сигнал.", "No open positions. The bot is waiting for a strong signal.")}</Empty>;
+  return (
+    <ul className="m-0 list-none divide-y divide-line p-0">
+      {view.state.positions.map((p) => {
+        const now = rows.get(p.mint)?.price ?? p.entry;
+        const pnl = p.units * now - p.cost;
+        return (
+          <li key={p.id} className="grid grid-cols-[1fr_1fr_auto] items-center gap-x-4 gap-y-2 px-4 py-2.5 md:grid-cols-[1fr_1fr_1fr_minmax(150px,1.6fr)_auto]">
+            <button type="button" onClick={() => (setPick(p.mint), setTab("chart"), setRadar(false))} className="min-w-0 text-left"><b className="block truncate text-lg leading-tight">{p.sym}</b><span className="text-sm text-mute">{time(lang, p.openedAt)} · {p.by === "claude" ? "Claude" : t("правила", "rules")}</span></button>
+            <Cell label={t("Вхід і ціна зараз", "Entry and price now")} className="hidden md:block">{price(lang, p.entry)} <span className="font-normal text-soft">{price(lang, now)}</span></Cell>
+            <Cell label={`${t("Результат", "Result")} · ${usd(lang, p.cost, 0)}`}><span className={tone(pnl)}>{signedUsd(lang, pnl)} <span className="font-normal">{signedPct(lang, pnl / p.cost)}</span></span></Cell>
+            <div className="order-last col-span-3 md:order-none md:col-span-1"><Rail p={p} now={now} /></div>
+            <button type="button" onClick={() => void act({ type: "close", id: p.id })} aria-label={t(`Закрити позицію ${p.sym}`, `Close ${p.sym} position`)} className="min-h-10 rounded-md bg-raised px-3 font-semibold hover:bg-line">{t("Закрити", "Close")}</button>
+          </li>
+        );
+      })}
+    </ul>
+  );
+}
+
+export function Deals({ closed }: { closed: Closed[] }) {
+  const { t, lang } = useStore();
+  if (!closed.length) return <Empty>{t("Закритих угод ще немає.", "No closed trades yet.")}</Empty>;
+  return (
+    <div className="overflow-x-auto">
+      <table className="num w-full min-w-[620px] border-collapse text-left">
+        <thead className="text-sm text-mute"><tr>{[t("Пара", "Pair"), t("Закрито", "Closed"), t("Вхід", "Entry"), t("Вихід", "Exit"), t("Сума", "Size"), t("Чому", "Why"), t("Результат", "Result")].map((h, i) => <th key={h} className={cx("px-4 py-2 font-medium", i === 6 && "text-right")}>{h}</th>)}</tr></thead>
+        <tbody>
+          {closed.map((c) => (
+            <tr key={c.id + c.closedAt} className="border-t border-line"><td className="px-4 py-2 font-semibold">{c.sym}</td><td className="px-4 text-soft">{dateTime(lang, c.closedAt)}</td><td className="px-4">{price(lang, c.entry)}</td><td className="px-4">{price(lang, c.exit)}</td><td className="px-4">{usd(lang, c.cost, 0)}</td><td className="px-4 text-soft">{exitText(t, c.reason)}</td><td className={cx("px-4 text-right font-semibold", tone(c.pnl))}>{signedUsd(lang, c.pnl)}</td></tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  );
+}
+
+export function DecisionRow({ d, open: start = false }: { d: Decision; open?: boolean }) {
+  const { t, lang } = useStore();
+  const [open, setOpen] = useState(start);
+  const failed = d.checks.filter((c) => !c.ok);
+  return (
+    <li className="px-4 py-2.5">
+      <button type="button" aria-expanded={open} onClick={() => setOpen(!open)} className="grid w-full grid-cols-[52px_minmax(0,1fr)_auto] items-baseline gap-3 text-left">
+        <span className="num text-sm text-mute">{time(lang, d.t)}</span>
+        <span className="min-w-0"><b>{d.sym}</b> <span className="text-soft">{d.outcome === "blocked" ? failed.map((c) => failText(t, c.id)).join(", ") : whyText(t, d)}</span></span>
+        <span className={cx("shrink-0 font-semibold", d.outcome === "opened" ? "text-peach" : d.outcome === "blocked" ? "text-warn" : "text-soft")}>{outcomeText(t, d.outcome)}</span>
+      </button>
+      {open && (
+        <div className="mt-2 pl-0 sm:pl-16">
+          {d.outcome === "blocked" && <p className="mt-0">{whyText(t, d)}</p>}
+          <dl className="num m-0 flex flex-wrap gap-x-5 gap-y-1">
+            {([[t("Вирішив", "Decided by"), d.by === "claude" ? "Claude" : t("правила", "rules")], [t("Оцінка", "Score"), d.score], ["RSI", d.rsi], ...(d.action === "buy" ? [[t("Впевненість", "Confidence"), `${Math.round(d.confidence * 100)}%`], [t("Вхід", "Entry"), price(lang, d.entry)], ["Stop-loss", price(lang, d.stop)], ["Take-profit", price(lang, d.take)], [t("Розмір", "Size"), usd(lang, d.sizeUsd, 0)]] : [])] as [string, ReactNode][]).map(([k, v]) => <div key={k} className="flex gap-1.5"><dt className="text-mute">{k}</dt><dd className="m-0 font-semibold">{v}</dd></div>)}
+          </dl>
+          {d.invalidation && <p className="mb-0 text-soft">{t("Скасує ідею: ", "What cancels it: ")}{d.invalidation}</p>}
+          {d.checks.length > 0 && <ul className="m-0 mt-2 grid list-none gap-x-6 p-0 text-[15px] sm:grid-cols-2">{d.checks.map((c) => <li key={c.id} className="flex items-center gap-2 text-soft">{c.ok ? <Check size={16} className="shrink-0 text-gain" aria-label={t("так", "yes")} /> : <X size={16} className="shrink-0 text-loss" aria-label={t("ні", "no")} />}{checkText(t, c.id)}</li>)}</ul>}
+        </div>
+      )}
+    </li>
+  );
+}
+
+export function Journal({ decisions }: { decisions: Decision[] }) {
+  const { t } = useStore();
+  if (!decisions.length) return <Empty>{t("Журнал порожній: жоден аналіз ще не відбувся.", "The journal is empty: no analysis has run yet.")}</Empty>;
+  return <ul className="m-0 list-none divide-y divide-line p-0">{decisions.map((d) => <DecisionRow key={d.id} d={d} />)}</ul>;
+}
+
+export function Stats({ view }: { view: View }) {
+  const { t, lang } = useStore();
+  const { closed, equity, net } = view.state;
+  const wins = closed.filter((c) => c.pnl > 0);
+  const losses = closed.filter((c) => c.pnl <= 0);
+  const sum = (xs: Closed[]) => xs.reduce((a, c) => a + c.pnl, 0);
+  const now = equity[equity.length - 1]?.value ?? 0;
+  const items: [string, ReactNode][] = [
+    [t("Загальний результат", "Total result"), <span key="a" className={tone(now - net)}>{signedUsd(lang, now - net)}</span>],
+    [t("Прибуткові угоди", "Winning trades"), <span key="b"><span className="text-gain">{signedUsd(lang, sum(wins))}</span> <span className="text-soft">× {num(lang, wins.length)}</span></span>],
+    [t("Збиткові угоди", "Losing trades"), <span key="c"><span className="text-loss">{signedUsd(lang, sum(losses))}</span> <span className="text-soft">× {num(lang, losses.length)}</span></span>],
+  ];
+  return <dl className="num m-0 flex flex-wrap gap-x-8 gap-y-2">{items.map(([k, v]) => <div key={k}><dt className="text-sm text-mute">{k}</dt><dd className="m-0 text-xl font-semibold">{v}</dd></div>)}</dl>;
+}

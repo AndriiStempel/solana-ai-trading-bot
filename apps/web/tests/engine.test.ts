@@ -1,101 +1,134 @@
-import { describe, expect, it } from "vitest";
-import * as e from "@/lib/demo/engine";
-import { ALL, fromUnits, toUnits } from "@/lib/tokens";
-import { priceAt } from "@/lib/market";
+import { describe, expect, test } from "vitest";
+import { apply } from "@/lib/terminal/actions";
+import * as e from "@/lib/terminal/engine";
+import { buy, features, funded, market, NOW } from "./helpers";
 
-const NOW = Date.UTC(2026, 11, 27, 12);
-const funded = () => e.deposit(e.emptyState(), "USDC", toUnits("USDC", 1000), NOW);
+const HOUR = 3_600_000;
+const open = (s = funded(), over = {}) => e.runCycle(s, 1, "rules", [buy("AAA", over)], market({ AAA: { price: 100 } }));
 
-describe("поповнення", () => {
-  it("створює сейф, бере оренду й мережеву комісію лише один раз", () => {
-    const s0 = e.emptyState();
-    const s1 = funded();
-    expect(s1.vault!.USDC).toBe(toUnits("USDC", 1000));
-    expect(s0.wallet.SOL - s1.wallet.SOL).toBe(e.VAULT_RENT + e.NETWORK_FEE);
-    const s2 = e.deposit(s1, "SOL", toUnits("SOL", 1), NOW);
-    expect(s1.wallet.SOL - s2.wallet.SOL).toBe(toUnits("SOL", 1) + e.NETWORK_FEE);
+describe("money", () => {
+  test("deposit and withdraw move the same amount and nothing is lost", () => {
+    const s = funded(4_000);
+    expect(s.wallet.USDC + s.vault!.USDC).toBe(e.START.USDC);
+    const back = e.withdraw(s, "USDC", 4_000, market({}));
+    expect(back.wallet.USDC).toBe(e.START.USDC);
+    expect(back.net).toBe(0);
   });
-  it("не дає внести більше, ніж є в гаманці", () => {
-    expect(() => e.deposit(e.emptyState(), "USDC", toUnits("USDC", 99999), NOW)).toThrow("insufficient_wallet");
+  test.each([0, -5, NaN, Infinity, 1e9])("rejects the amount %s", (n) => {
+    expect(() => e.deposit(e.emptyState(), "USDC", n, market({}))).toThrow(e.MoneyError);
+    expect(() => e.withdraw(funded(), "USDC", n, market({}))).toThrow(e.MoneyError);
   });
-  it.each([0, -5, 1.5, NaN])("відхиляє суму %s", (n) => {
-    expect(() => e.deposit(e.emptyState(), "USDC", n, NOW)).toThrow("bad_amount");
+  test("withdrawal works while the bot runs, is paused or has hit its limits", () => {
+    const s = { ...funded(), pausedUntil: NOW + HOUR, limits: { ...e.DEFAULT_LIMITS, maxDailyLossUsd: 5 } };
+    expect(e.withdraw(s, "USDC", 5_000, market({})).vault!.USDC).toBe(0);
   });
-  it("максимум SOL лишає резерв на комісії", () => {
-    const s = e.emptyState();
-    expect(e.deposit(s, "SOL", e.maxDeposit(s, "SOL"), NOW).wallet.SOL).toBe(e.WALLET_RESERVE - e.NETWORK_FEE);
+  test("withdraw all sells positions first or hands over the tokens, and stops the bot", () => {
+    const m = market({ AAA: { price: 110 } });
+    const sold = e.withdrawAll(open(), true, m);
+    expect(sold.positions).toHaveLength(0);
+    expect(sold.vault!.USDC).toBe(0);
+    expect(sold.running).toBe(false);
+    expect(sold.closed[0].reason).toBe("withdraw");
+    const kept = e.withdrawAll(open(), false, m);
+    expect(kept.wallet.tokens.AAA.units).toBeCloseTo(open().positions[0].units);
+    expect(e.equity(kept, m)).toBe(0);
   });
 });
 
-describe("вивід", () => {
-  it("повертає рівно стільки, скільки списано із сейфа", () => {
-    const s1 = funded();
-    const s2 = e.withdraw(s1, [{ sym: "USDC", units: 400_000_000 }], NOW);
-    expect(s2.wallet.USDC - s1.wallet.USDC).toBe(400_000_000);
-    expect(s1.vault!.USDC - s2.vault!.USDC).toBe(400_000_000);
+describe("entries", () => {
+  test("buys within limits and pays the price impact and the network fee", () => {
+    const s = open();
+    const [p] = s.positions;
+    expect(p.entry).toBeCloseTo(100.1);
+    expect(s.vault!.USDC).toBeCloseTo(5_000 - 500 - 0.01);
+    expect(e.equity(s, market({ AAA: { price: 100 } }))).toBeLessThan(5_000);
   });
-  it("не дає вивести більше за баланс сейфа", () => {
-    expect(() => e.withdraw(funded(), [{ sym: "USDC", units: 1_000_000_001 }], NOW)).toThrow("insufficient_vault");
+  test("the same cycle never runs twice, also after a restart", () => {
+    const saved = JSON.parse(JSON.stringify(open())) as e.State;
+    const m = market({ AAA: { price: 100 }, BBB: { price: 100 } });
+    expect(e.runCycle(saved, 1, "rules", [buy("BBB")], m)).toBe(saved);
+    expect(e.runCycle(saved, 2, "rules", [buy("BBB")], m).positions).toHaveLength(2);
   });
-  it("працює, коли бот запущений і коли дозвіл минув", () => {
-    const s = e.startBot(funded(), NOW);
-    expect(e.withdraw(s, [{ sym: "USDC", units: 1 }], NOW + 1).vault!.USDC).toBe(999_999_999);
-    expect(e.withdraw(s, [{ sym: "USDC", units: 1 }], NOW + 90 * 86_400_000).vault!.USDC).toBe(999_999_999);
+  test("a stopped bot opens nothing", () => {
+    expect(open({ ...funded(), running: false }).positions).toHaveLength(0);
   });
-  it.each([true, false])("«Все» спорожнює сейф і зупиняє бота (спершу продати: %s)", (sell) => {
-    const s = e.withdrawAll(e.seededState(NOW), sell, NOW);
-    expect(ALL.every((sym) => s.vault![sym] === 0)).toBe(true);
-    expect(s.running).toBe(false);
-    expect(s.costs).toEqual({});
+  const blocked: [e.CheckId, Partial<e.Proposal>, object, Partial<e.State>?][] = [
+    ["confidence", { confidence: 0.4 }, {}],
+    ["fresh", {}, { at: NOW - e.STALE_MS - 1 }],
+    ["token", {}, { block: "issuer" }],
+    ["liquidity", {}, { liq: 50_000 }],
+    ["stop", { stop: 0 }, {}],
+    ["stop", { stop: 101 }, {}],
+    ["reward", { take: 101 }, {}],
+    ["slippage", {}, { cost: 0.02 }],
+    ["size", { sizeUsd: 1_001 }, {}],
+    ["size", { sizeUsd: 0 }, {}],
+    ["cash", { sizeUsd: 1_000 }, {}, { vault: { USDC: 900, SOL: 0 } }],
+    ["pause", {}, {}, { pausedUntil: NOW + 1 }],
+    ["slots", {}, {}, { limits: { ...e.DEFAULT_LIMITS, maxPositions: 0 } }],
+  ];
+  test.each(blocked)("risk check %s blocks the trade", (id, over, quote, state) => {
+    const s = e.runCycle({ ...funded(), ...state }, 1, "claude", [buy("AAA", over)], market({ AAA: { price: 100, ...quote } }));
+    expect(s.positions).toHaveLength(0);
+    expect(s.decisions[0].outcome).toBe("blocked");
+    expect(s.decisions[0].checks.filter((c) => !c.ok).map((c) => c.id)).toContain(id);
   });
-  it("закриття повертає всі токени й оренду", () => {
-    const s0 = funded();
-    const s = e.closeVault(s0, NOW);
-    expect(s.vault).toBeNull();
-    expect(s.wallet.USDC).toBe(e.emptyState().wallet.USDC);
-    expect(s.wallet.SOL - s0.wallet.SOL).toBe(e.VAULT_RENT - e.NETWORK_FEE);
+  test("a pair is not bought twice, nor right after it was closed", () => {
+    const m = market({ AAA: { price: 100 } });
+    expect(e.runCycle(open(), 2, "rules", [buy("AAA")], m).positions).toHaveLength(1);
+    const closed = e.closePosition(open(), open().positions[0].id, m, "manual");
+    expect(e.runCycle(closed, 2, "rules", [buy("AAA")], m).positions).toHaveLength(0);
+  });
+  test("a daily loss halts new entries until the next UTC day", () => {
+    const s = e.closePosition(open(), open().positions[0].id, market({ AAA: { price: 30 } }), "stop");
+    expect(e.runCycle(s, 2, "rules", [buy("BBB")], market({ BBB: { price: 100 } })).positions).toHaveLength(0);
+    expect(e.runCycle(s, 3, "rules", [buy("BBB")], market({ BBB: { price: 100 } }, NOW + 24 * HOUR)).positions).toHaveLength(1);
+  });
+  test("a streak of losses pauses the bot", () => {
+    let s = funded();
+    for (let i = 0; i < 4; i++) {
+      s = e.runCycle(s, i + 1, "rules", [buy(`T${i}`, { sizeUsd: 100 })], market({ [`T${i}`]: { price: 100 } }));
+      s = e.closePosition(s, s.positions[0].id, market({ [`T${i}`]: { price: 98 } }), "stop");
+    }
+    expect(s.pausedUntil).toBe(NOW + e.PAUSE_MS);
   });
 });
 
-describe("бот", () => {
-  const seeded = e.seededState(NOW);
-  const trades = seeded.txs.filter((t) => t.kind === "trade");
+describe("exits run in code", () => {
+  const at = (price: number, over = {}, now = NOW + HOUR) => e.manage(open(), market({ AAA: { price, ...over } }, now));
+  test.each([[96.9, "stop"], [106.1, "take"]] as const)("price %s closes by %s", (p, reason) => {
+    expect(at(p).closed[0].reason).toBe(reason);
+  });
+  test("the stop trails the peak and never moves down", () => {
+    const up = at(104);
+    expect(up.positions[0].stop).toBeCloseTo(104 - up.positions[0].risk);
+    const same = e.manage(up, market({ AAA: { price: 102 } }, NOW + 2 * HOUR));
+    expect(same.positions[0].stop).toBe(up.positions[0].stop);
+    expect(e.manage(same, market({ AAA: { price: 100.5 } }, NOW + 2 * HOUR)).closed[0].reason).toBe("trail");
+  });
+  test("closes on time, on falling liquidity and on a broken signal", () => {
+    expect(at(100, {}, NOW + 25 * HOUR).closed[0].reason).toBe("time");
+    expect(at(100, { liq: 500_000 }).closed[0].reason).toBe("liquidity");
+    expect(e.runCycle(open(), 2, "rules", [], market({ AAA: { price: 100, features: features({ score: 20 }) } })).closed[0].reason).toBe("signal");
+  });
+  test("does not act on a stale price", () => {
+    expect(at(50, { at: NOW }).positions).toHaveLength(1);
+  });
+  test("still protects positions when the bot is stopped", () => {
+    expect(e.manage({ ...open(), running: false }, market({ AAA: { price: 90 } })).closed).toHaveLength(1);
+  });
+});
 
-  it("за 30 днів робить і купівлі, і продажі", () => {
-    expect(trades.filter((t) => t.pnl === undefined).length).toBeGreaterThan(5);
-    expect(trades.filter((t) => t.pnl !== undefined).length).toBeGreaterThan(5);
+describe("actions from the interface", () => {
+  const m = market({ AAA: { price: 100 } });
+  test("close everything also stops the bot", () => {
+    const s = apply(open(), { type: "closeAll" }, m);
+    expect([s.positions.length, s.running]).toEqual([0, false]);
   });
-  it("жодна купівля не перевищує ліміт угоди чи денний ліміт", () => {
-    const byDay = new Map<number, number>();
-    for (const t of trades.filter((x) => x.pnl === undefined)) {
-      expect(t.usd).toBeLessThanOrEqual(e.DEFAULT_LIMITS.maxTradeUsd + 0.01);
-      const d = Math.floor(t.t / 86_400_000);
-      byDay.set(d, (byDay.get(d) ?? 0) + t.usd);
-    }
-    for (const v of byDay.values()) expect(v).toBeLessThanOrEqual(e.DEFAULT_LIMITS.dailyLimitUsd + 0.01);
-  });
-  it("ніколи не змінює баланс гаманця", () => {
-    let s = e.startBot(funded(), NOW);
-    const wallet = s.wallet;
-    for (let i = 1; i < 300; i++) s = e.botCycle(s, NOW + i * 3_600_000);
-    expect(s.wallet).toEqual(wallet);
-  });
-  it("не торгує після зупинки та після завершення дозволу", () => {
-    const stopped = e.stopBot(e.startBot(funded(), NOW), NOW);
-    expect(e.botCycle(stopped, NOW + 1)).toBe(stopped);
-    const started = e.startBot(funded(), NOW);
-    expect(e.botCycle(started, started.permissionUntil)).toBe(started);
-  });
-  it("баланс сейфа дорівнює сумі всіх операцій у мережі", () => {
-    for (const sym of ALL) {
-      const sum = seeded.txs.reduce((a, t) => a + t.deltas.filter((d) => d.sym === sym).reduce((x, d) => x + d.units, 0), 0);
-      expect(sum).toBe(seeded.vault![sym]);
-    }
-  });
-  it("PnL = реалізований результат + переоцінка відкритих позицій і внесеного SOL", () => {
-    const s = e.seededState(NOW);
-    const v = e.valuation(s, NOW);
-    expect(v.pnl).toBeCloseTo(v.total + s.withdrawnUsd - s.depositedUsd, 6);
-    expect(fromUnits("SOL", s.vault!.SOL) * priceAt("SOL", NOW)).toBeLessThanOrEqual(v.free + 1e-9);
+  test("limits outside the range and unknown actions are refused", () => {
+    expect(() => apply(funded(), { type: "limits", limits: { ...e.DEFAULT_LIMITS, maxTradeUsd: 1e9 } }, m)).toThrow();
+    expect(() => apply(funded(), { type: "limits", limits: { ...e.DEFAULT_LIMITS, maxPositions: "2" as never } }, m)).toThrow();
+    expect(() => apply(funded(), { type: "deposit", sym: "BTC" as never, amount: 1 }, m)).toThrow();
+    expect(() => apply(funded(), { type: "transfer" } as never, m)).toThrow();
   });
 });

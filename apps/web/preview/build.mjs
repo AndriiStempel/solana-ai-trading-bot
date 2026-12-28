@@ -1,6 +1,6 @@
-// Builds dist/preview/index.html: the same components as the Next.js app in one static file.
+// Builds dist/preview: the same components as the Next.js app as a static page that plays public/snapshot.json.
 import { execFileSync } from "node:child_process";
-import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { copyFileSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { build } from "esbuild";
 
 mkdirSync("dist/preview", { recursive: true });
@@ -25,9 +25,9 @@ writeFileSync(
 <head>
 <meta charset="utf-8">
 <title>AI Trading Bot</title>
-<meta name="claude:search" content="Interactive demo of a Solana AI trading bot web app in Ukrainian and English. Shows a personal vault account with balance, chart, deposit and withdrawal steps, a token market with candlesticks, bot limits and decision feed, and transaction history. Dark theme with violet accent. All data is invented; no blockchain is used.">
+<meta name="claude:search" content="Trading terminal for Solana, similar in density to an exchange screen. Plays a recording of real prices for 200 pairs while a bot trades virtual money. Shows candlestick charts with indicators and AI marks, estimated market depth, a radar map of all pairs, open positions, a decision log, a vault with deposits and withdrawals, and a backtest against holding SOL. Dark aubergine theme with peach and violet, in Ukrainian and English.">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Onest:wght@400..700&display=swap">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Fira+Sans+Condensed:wght@400;600;700&family=Unbounded:wght@400..600&display=swap">
 <style>${css}</style>
 </head>
 <body>
@@ -37,3 +37,4 @@ writeFileSync(
 </html>
 `,
 );
+copyFileSync("public/snapshot.json", "dist/preview/snapshot.json");

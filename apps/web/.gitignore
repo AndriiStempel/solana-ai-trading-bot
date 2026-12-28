@@ -4,3 +4,5 @@ dist
 test-results
 next-env.d.ts
 *.tsbuildinfo
+data/raw
+data/live

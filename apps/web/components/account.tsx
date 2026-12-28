@@ -1,115 +1,47 @@
 "use client";
 
-import { ArrowDownToLine, ArrowUpFromLine } from "lucide-react";
-import Link from "next/link";
-import { useCallback, useMemo, useState } from "react";
-import * as engine from "@/lib/demo/engine";
-import { signedPct, signedUsd, tokens, usd, dateTime } from "@/lib/format";
-import { FREE, TOKENS } from "@/lib/tokens";
-import { EquityChart } from "./charts";
-import { DecisionRow } from "./decisions";
+import { num, signedPct, signedUsd, usd } from "@/lib/format";
 import { useStore } from "./providers";
-import { Button, Coin, cx, Num, Panel, StatusDot, Tabs, tone } from "./ui";
-import { DEMO_VAULT } from "./tx-dialogs";
-
-type Range = "1" | "7" | "30";
+import { Positions } from "./lists";
+import { Equity } from "./terminal";
+import { solPrice, vaultValue } from "./tx-dialogs";
+import { Button, cx, Num, Page, Rows, tone } from "./ui";
 
 export function Account() {
-  const { t, s, now, lang, setPanel, request } = useStore();
-  const [range, setRange] = useState<Range>("30");
-  const fmt = useCallback((n: number) => usd(lang, n), [lang]);
-  const v = engine.valuation(s, now);
-  const status = engine.botStatus(s, now);
-  const points = useMemo(() => {
-    const from = Date.now() - Number(range) * 86_400_000;
-    return s.equity.filter((p) => p.t >= from);
-  }, [s.equity, range]);
-
-  if (!s.vault) {
-    return (
-      <div className="mx-auto max-w-xl py-10 text-center">
-        <h1 className="mb-3 mt-0 text-3xl font-semibold">{t("Створіть свій сейф", "Create your vault")}</h1>
-        <p className="mb-6 text-soft">{t("Перше поповнення відкриє особистий сейф для вашого гаманця. Вивести кошти зможете лише ви.", "Your first deposit opens a personal vault for your wallet. Only you will be able to withdraw.")}</p>
-        <Button onClick={() => setPanel("deposit")}><ArrowDownToLine size={19} aria-hidden />{t("Поповнити", "Deposit")}</Button>
-        <p className="num mt-6 text-[15px] text-mute">{t("У демо-гаманці", "In the demo wallet")}: {FREE.map((x) => tokens(lang, x, s.wallet[x])).join(" · ")}</p>
-      </div>
-    );
-  }
-
-  const positions = engine.heldItems(s).filter((h) => !FREE.includes(h.sym));
+  const { t, lang, view, setPanel, linked } = useStore();
+  const v = view!;
+  const { vault, wallet, net, positions } = v.state;
+  const total = vaultValue(v);
+  const gain = total - net;
+  const sol = solPrice(v);
+  const held = positions.reduce((a, p) => a + p.units * (v.rows.find((r) => r.mint === p.mint)?.price ?? p.entry), 0);
+  const parts = vault ? ([["USDC", vault.USDC, "#a084ff"], ["SOL", vault.SOL * sol, "#4a90e0"], [t("Позиції", "Positions"), held, "#d97f4e"]] as const).filter(([, x]) => x > 0.005) : [];
   return (
-    <div className="grid gap-4">
-      <h1 className="sr-only">{t("Рахунок", "Account")}</h1>
-      <section className="rounded-2xl bg-panel p-4 sm:p-6">
-        <div className="flex flex-wrap items-end justify-between gap-x-8 gap-y-5">
-          <div>
-            <p className="m-0 text-soft">{t("Загальний баланс", "Total balance")}</p>
-            <p className="m-0 text-[clamp(38px,8vw,60px)] font-semibold leading-tight tracking-[-0.045em]" data-testid="total"><Num value={v.total} format={fmt} /></p>
-            <p className={cx("num m-0 font-medium", tone(v.pnl))} data-testid="pnl">
-              {signedUsd(lang, v.pnl)}{s.depositedUsd > 0 && ` (${signedPct(lang, v.pnl / s.depositedUsd)})`} <span className="font-normal text-soft">{t("за весь час", "all time")}</span>
-            </p>
-          </div>
-          <div className="flex w-full gap-2 sm:w-auto">
-            <Button className="flex-1 sm:flex-none" onClick={() => setPanel("deposit")}><ArrowDownToLine size={19} aria-hidden />{t("Поповнити", "Deposit")}</Button>
-            <Button className="flex-1 sm:flex-none" look="quiet" onClick={() => setPanel("withdraw")}><ArrowUpFromLine size={19} aria-hidden />{t("Вивести", "Withdraw")}</Button>
-          </div>
-        </div>
-        <div className="mb-4 mt-6"><Tabs label={t("Період", "Range")} value={range} onChange={setRange} items={[["1", t("День", "Day")], ["7", t("Тиждень", "Week")], ["30", t("Місяць", "Month")]]} /></div>
-        {points.length > 1 ? <EquityChart points={points} /> : <p className="grid h-60 place-items-center text-center text-soft">{t("Графік з'явиться, щойно назбирається історія балансу.", "The chart appears once there is some balance history.")}</p>}
-      </section>
-
-      <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.5fr)]">
-          <Panel title={t("Вільні кошти", "Free funds")} action={<Num className="text-lg font-semibold" value={v.free} format={fmt} />}>
-            <ul className="m-0 grid list-none gap-3 p-0">
-              {FREE.map((sym) => (
-                <li key={sym} className="flex items-center gap-3">
-                  <Coin sym={sym} />
-                  <span className="flex-1">{sym}<span className="block text-sm text-mute">{TOKENS[sym].name}</span></span>
-                  <span className="num text-right">{usd(lang, engine.usdOf(sym, s.vault![sym], now))}<span className="block text-sm text-mute">{tokens(lang, sym, s.vault![sym])}</span></span>
-                </li>
-              ))}
-            </ul>
-          </Panel>
-        <Panel title={t("Кошти в позиціях", "Funds in positions")} action={<Num className="text-lg font-semibold" value={v.positions} format={fmt} />}>
-          {positions.length === 0 ? (
-            <p className="m-0 text-soft">{t("Відкритих позицій немає.", "No open positions.")}</p>
-          ) : (
-            <ul className="m-0 grid list-none gap-1 p-0">
-              {positions.map(({ sym, units }) => {
-                const p = engine.positionPnl(s, sym, now);
-                return (
-                  <li key={sym} className="flex flex-wrap items-center gap-x-3 gap-y-2 border-t border-line py-3 first:border-0 first:pt-0">
-                    <Link href={`/market/${sym.toLowerCase()}`} className="flex min-w-40 flex-1 items-center gap-3 text-ink no-underline">
-                      <Coin sym={sym} />
-                      <span>{sym}<span className="num block text-sm text-mute">{tokens(lang, sym, units)}</span></span>
-                    </Link>
-                    <span className="num text-right">{usd(lang, p.value)}<span className={cx("block text-sm", tone(p.pnl))}>{signedUsd(lang, p.pnl)} ({signedPct(lang, p.pct)})</span></span>
-                    <Button look="quiet" className="w-full !px-4 sm:w-auto" onClick={() => request({
-                      title: t(`Продати ${sym}`, `Sell ${sym}`),
-                      lines: [{ label: t("Продаєте", "You sell"), value: tokens(lang, sym, units) }, { label: t("Отримаєте в сейф", "Returned to the vault"), value: `≈ ${usd(lang, p.value * 0.9975)} USDC`.replace("$", "") }, { label: t("Комісія мережі", "Network fee"), value: tokens(lang, "SOL", engine.NETWORK_FEE) }, { label: t("Комісія пулу", "Pool fee"), value: "≈ 0.1%" }],
-                      note: t("Ціна виконання може трохи відрізнятися від показаної.", "The execution price may differ slightly from the one shown."),
-                      cta: t("Перейти до підпису", "Continue to signature"),
-                      done: t(`${sym} продано, USDC у сейфі`, `${sym} sold, USDC is in the vault`),
-                      apply: (st, at) => engine.sellPosition(st, sym, at),
-                    })}>{t("Продати", "Sell")}</Button>
-                  </li>
-                );
-              })}
-            </ul>
+    <Page title={t("Особистий сейф", "Personal vault")} action={<div className="flex gap-3"><Button onClick={() => setPanel("deposit")}>{t("Поповнити", "Fund")}</Button><Button look="quiet" disabled={!vault || total < 0.01} onClick={() => setPanel("withdraw")}>{t("Вивести", "Withdraw")}</Button></div>}>
+      <div className="grid gap-x-12 gap-y-8 lg:grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)]">
+        <section>
+          <p className="m-0 text-soft">{t("Віртуальні гроші, реальні ціни", "Virtual money, real prices")}</p>
+          <p className="display m-0 text-[clamp(34px,6vw,58px)] font-medium leading-tight" data-testid="total"><Num value={total} format={(n) => usd(lang, n)} /></p>
+          {vault && <p className={cx("num m-0 text-lg font-semibold", tone(gain))}>{signedUsd(lang, gain)} {net > 0 && `(${signedPct(lang, gain / net)})`} <span className="font-normal text-soft">{t("від внесеного", "against deposits")}</span></p>}
+          {vault ? <div className="mt-6"><Equity view={v} height={260} /></div> : <p className="max-w-[60ch] text-lg text-soft">{t("Сейф порожній. Перенесіть у нього частину віртуальних 10 000 USDC, запустіть бота й подивіться, як він торгує.", "The vault is empty. Move part of the virtual 10,000 USDC into it, start the bot and watch it trade.")}</p>}
+        </section>
+        <section className="grid content-start gap-8">
+          {parts.length > 0 && (
+            <div>
+              <h2 className="m-0 mb-3 text-lg">{t("З чого складається", "What it holds")}</h2>
+              <div className="flex h-3 gap-0.5" aria-hidden>{parts.map(([k, x, c]) => <span key={k} className="rounded-sm" style={{ width: `${(x / total) * 100}%`, background: c }} />)}</div>
+              <Rows rows={parts.map(([k, x, c]) => ({ label: k, value: <span className="inline-flex items-center gap-2"><span className="size-2.5 rounded-full" style={{ background: c }} />{usd(lang, x)}</span> }))} />
+            </div>
           )}
-        </Panel>
+          <div><h2 className="m-0 mb-1 text-lg">{t("Віртуальний гаманець", "Virtual wallet")}</h2><Rows rows={[{ label: "USDC", value: num(lang, wallet.USDC) }, { label: "SOL", value: num(lang, wallet.SOL, 4) }, ...Object.values(wallet.tokens).map((x) => ({ label: x.sym, value: num(lang, x.units, 4) }))]} /></div>
+          <div>
+            <h2 className="m-0 mb-1 text-lg">{t("Справжній гаманець", "Real wallet")}</h2>
+            <p className="mt-1 text-soft">{linked ? t("Підключено для перегляду. Бот до нього доступу не має.", "Connected for viewing. The bot has no access to it.") : t("Підключіть Phantom, щоб бачити адресу й баланс. Торгівля лишається віртуальною.", "Connect Phantom to see your address and balance. Trading stays virtual.")}</p>
+            <Button look="quiet" onClick={() => setPanel("wallet")}>{linked ? t("Показати баланс", "Show balance") : t("Підключити гаманець", "Connect wallet")}</Button>
+          </div>
+        </section>
       </div>
-
-      <Panel title={t("Ваш сейф", "Your vault")}>
-            <p className="m-0 font-medium">{DEMO_VAULT}</p>
-            <p className="mb-0 mt-1 text-[15px] text-soft">{t("Це демо-адреса, на неї не можна надіслати кошти. Посилання на Solscan з'явиться, коли сейф буде у devnet.", "This is a demo address and cannot receive funds. A Solscan link appears once the vault is on devnet.")}</p>
-          </Panel>
-
-      <Panel title={<span className="flex items-center gap-3"><StatusDot status={status} />{{ none: "", running: t("Бот працює", "Bot is running"), stopped: t("Бот зупинений", "Bot is stopped"), expired: t("Дозвіл бота минув", "Bot permission expired") }[status]}</span>} action={<Link href="/bot" className="text-violet">{t("Керувати ботом", "Manage the bot")}</Link>}>
-        {status === "running" && <p className="num mt-0 text-soft">{t("Дозвіл діє до", "Permission valid until")} {dateTime(lang, s.permissionUntil)}</p>}
-        {s.decisions.slice(0, 3).map((d) => <DecisionRow key={d.id} d={d} />)}
-        {!s.decisions.length && <p className="m-0 text-soft">{t("Рішень ще немає.", "No decisions yet.")}</p>}
-      </Panel>
-    </div>
+      {vault && <section className="mt-10"><h2 className="m-0 mb-2 text-lg">{t("Відкриті позиції", "Open positions")}</h2><div className="-mx-4 border-y border-line"><Positions view={v} /></div></section>}
+    </Page>
   );
 }

@@ -1,6 +1,6 @@
 {
   "name": "@tradbot/web",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "private": true,
   "type": "module",
   "scripts": {
@@ -10,16 +10,23 @@
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "e2e": "playwright test",
-    "preview": "node preview/build.mjs"
+    "preview": "node preview/build.mjs",
+    "collect": "esbuild scripts/collect.ts --bundle --platform=node --format=esm --outfile=dist/collect.mjs --log-level=error && node dist/collect.mjs",
+    "pack": "esbuild scripts/pack.ts --bundle --platform=node --outfile=dist/pack.cjs --log-level=error && node dist/pack.cjs"
   },
   "dependencies": {
-    "@fontsource-variable/onest": "^6.0.1",
+    "@anthropic-ai/sdk": "^1.25.0",
+    "@fontsource-variable/unbounded": "^6.0.1",
+    "@fontsource/fira-sans-condensed": "^6.0.1",
+    "@wallet-standard/app": "^1.1.1",
+    "@wallet-standard/base": "^1.1.1",
     "framer-motion": "^15.0.3",
     "lightweight-charts": "^5.4.0",
     "lucide-react": "^1.96.0",
     "next": "^16.5.3",
     "react": "^19.3.1",
-    "react-dom": "^19.3.1"
+    "react-dom": "^19.3.1",
+    "zod": "^4.6.7"
   },
   "devDependencies": {
     "@playwright/test": "^1.66.1",

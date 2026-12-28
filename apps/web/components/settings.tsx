@@ -1,54 +1,52 @@
 "use client";
 
-import Link from "next/link";
-import * as engine from "@/lib/demo/engine";
-import { tokens } from "@/lib/format";
+import { useState } from "react";
+import { num, parseAmount } from "@/lib/format";
+import { ReplayBackend } from "@/lib/client/replay";
+import { DEFAULT_LIMITS, LIMIT_RANGE, type Limits } from "@/lib/terminal/engine";
 import { useStore } from "./providers";
-import { Button, Coin, Panel, Switch, Tabs } from "./ui";
+import { Button, cx, Page, Tabs } from "./ui";
 
 export function Settings() {
-  const { t, s, lang, setLang, notify, setNotify, failNext, setFailNext, reset, request } = useStore();
-  const items = engine.heldItems(s);
+  const { t, lang, setLang, view, act, say, source, setSource, onlyReplay, backend } = useStore();
+  const { limits } = view!.state;
+  const fields: [keyof Limits, string, string][] = [
+    ["maxTradeUsd", t("Найбільша угода", "Largest trade"), "$"], ["maxPositions", t("Позицій одночасно", "Positions at once"), ""], ["maxDailyLossUsd", t("Денний збиток, після якого стоп", "Daily loss that halts trading"), "$"], ["maxSlippagePct", t("Найбільший вплив на ціну", "Largest price impact"), "%"],
+    ["minLiquidityUsd", t("Найменша ліквідність пари", "Smallest pair liquidity"), "$"], ["maxHoldHours", t("Тримати позицію не довше", "Hold a position at most"), t("год", "h")], ["lossStreak", t("Збитків поспіль до паузи", "Losses in a row before a pause"), ""],
+  ];
+  const [text, setText] = useState(() => Object.fromEntries(fields.map(([k]) => [k, String(limits[k])])) as Record<keyof Limits, string>);
+  const read = (k: keyof Limits) => { const n = parseAmount(text[k]); return n !== null && n >= LIMIT_RANGE[k][0] && n <= LIMIT_RANGE[k][1] && (!["maxPositions", "lossStreak"].includes(k) || Number.isInteger(n)) ? n : null; };
+  const ok = fields.every(([k]) => read(k) !== null);
+  const save = async () => { if (ok && (await act({ type: "limits", limits: Object.fromEntries(fields.map(([k]) => [k, read(k)])) as Limits }))) say("plain", t("Ліміти збережено.", "Limits saved.")); };
+  const h2 = "m-0 mb-3 text-lg";
   return (
-    <div className="grid gap-4">
-      <h1 className="m-0 text-3xl font-semibold">{t("Налаштування", "Settings")}</h1>
-      <div className="grid items-start gap-4 lg:grid-cols-2">
-        <Panel title={t("Гаманець", "Wallet")}>
-          <p className="mt-0">{t("Підключено демо-гаманець", "Demo wallet connected")}</p>
-          <ul className="m-0 mb-4 grid list-none gap-2 p-0">
-            {engine.heldItems({ ...s, vault: s.wallet }).map(({ sym, units }) => <li key={sym} className="num flex items-center gap-3"><Coin sym={sym} size={26} />{tokens(lang, sym, units)}</li>)}
-          </ul>
-          <p className="mb-0 text-[15px] text-mute">{t("Phantom підключимо на етапі devnet. Ми ніколи не попросимо seed-фразу чи приватний ключ.", "Phantom arrives in the devnet stage. We will never ask for a seed phrase or private key.")}</p>
-        </Panel>
-        <Panel title={t("Мова", "Language")}>
-          <Tabs label={t("Мова", "Language")} value={lang} onChange={setLang} items={[["uk", "Українська"], ["en", "English"]]} />
-        </Panel>
-        <Panel title={t("Сповіщення на сайті", "In-app notifications")}>
-          <Switch label={t("Угоди бота", "Bot trades")} checked={notify.trades} onChange={(trades) => setNotify({ ...notify, trades })} />
-          <Switch label={t("Ваші транзакції", "Your transactions")} checked={notify.transfers} onChange={(transfers) => setNotify({ ...notify, transfers })} />
-        </Panel>
-        <Panel title={t("Сейф", "Vault")}>
-          {s.vault ? (
-            <>
-              <p className="mt-0 text-soft">{t("Закриття поверне всі токени та заставу за сейф на ваш гаманець і зупинить бота.", "Closing returns every token and the rent deposit to your wallet, and stops the bot.")}</p>
-              <Button look="danger" onClick={() => request({
-                title: t("Закрити сейф", "Close the vault"),
-                lines: [...items.map((h) => ({ label: h.sym, value: tokens(lang, h.sym, h.units) })), { label: t("Застава", "Rent deposit"), value: tokens(lang, "SOL", engine.VAULT_RENT) }, { label: t("Куди", "To"), value: t("Ваш гаманець", "Your wallet") }, { label: t("Комісія мережі", "Network fee"), value: tokens(lang, "SOL", engine.NETWORK_FEE) }],
-                note: t("Токени з відкритих позицій надійдуть як є, без продажу. Новий сейф можна створити будь-коли.", "Tokens from open positions arrive as they are, unsold. You can create a new vault at any time."),
-                cta: t("Перейти до підпису", "Continue to signature"), done: t("Сейф закрито, кошти на гаманці", "Vault closed; funds are in your wallet"), apply: (st, at) => engine.closeVault(st, at),
-              })}>{t("Закрити сейф", "Close the vault")}</Button>
-            </>
-          ) : <p className="m-0 text-soft">{t("Сейф з'явиться після першого поповнення.", "The vault appears after your first deposit.")}</p>}
-        </Panel>
-        <Panel title={t("Керування демо", "Demo controls")} className="lg:col-span-2">
-          <Switch label={t("Наступна транзакція не пройде", "Next transaction fails")} hint={t("Щоб побачити, як виглядає помилка мережі", "To see how a network error looks")} checked={failNext} onChange={setFailNext} />
-          <div className="mt-3 flex flex-wrap gap-2">
-            <Button look="quiet" onClick={() => reset(true)}>{t("Заповнити 30 днями історії", "Fill with 30 days of history")}</Button>
-            <Button look="quiet" onClick={() => reset(false)}>{t("Почати з порожнього рахунку", "Start with an empty account")}</Button>
+    <Page title={t("Налаштування", "Settings")}>
+      <div className="grid gap-x-16 gap-y-10 lg:grid-cols-[minmax(0,1.3fr)_minmax(0,1fr)]">
+        <form onSubmit={(e) => (e.preventDefault(), void save())}>
+          <h2 className={h2}>{t("Ліміти ризику", "Risk limits")}</h2>
+          <p className="mt-0 text-soft">{t("Їх перевіряє код перед кожною купівлею. AI змінити їх не може. Продаж і вивід вони не блокують.", "Code checks them before every purchase. The AI cannot change them. They never block a sale or a withdrawal.")}</p>
+          <div className="divide-y divide-line border-y border-line">
+            {fields.map(([k, name, unit]) => {
+              const bad = read(k) === null;
+              return (
+                <div key={k} className="grid grid-cols-[minmax(0,1fr)_150px] items-center gap-4 py-2">
+                  <label htmlFor={k}>{name}{bad && <span id={`${k}-hint`} className="num block text-[15px] text-loss">{t("Від", "From")} {num(lang, LIMIT_RANGE[k][0])} {t("до", "to")} {num(lang, LIMIT_RANGE[k][1])}</span>}</label>
+                  <span className={cx("flex items-center gap-2 rounded-md border bg-raised px-3", bad ? "border-loss" : "border-line focus-within:border-violet")}><input id={k} inputMode="decimal" value={text[k]} aria-invalid={bad} aria-describedby={bad ? `${k}-hint` : undefined} onChange={(e) => setText({ ...text, [k]: e.target.value })} className="num h-11 min-w-0 flex-1 bg-transparent text-right text-base font-semibold outline-none" />{unit && <span className="text-mute">{unit}</span>}</span>
+                </div>
+              );
+            })}
           </div>
-        </Panel>
+          <div className="mt-4 flex gap-3"><Button type="submit" disabled={!ok}>{t("Зберегти", "Save")}</Button><Button look="quiet" onClick={() => setText(Object.fromEntries(fields.map(([k]) => [k, String(DEFAULT_LIMITS[k])])) as Record<keyof Limits, string>)}>{t("Типові значення", "Defaults")}</Button></div>
+        </form>
+        <div className="grid content-start gap-10">
+          <section><h2 className={h2}>{t("Мова", "Language")}</h2><Tabs label={t("Мова", "Language")} value={lang} onChange={setLang} items={[["uk", "Українська"], ["en", "English"]]} /></section>
+          <section><h2 className={h2}>{t("Дані", "Data")}</h2>
+            {onlyReplay ? <p className="m-0 text-soft">{t("Тут програється запис реального ринку. Режим наживо працює в застосунку, який ви запускаєте в себе.", "This page plays a recording of the real market. Live mode works in the app you run yourself.")}</p> : <><Tabs label={t("Джерело даних", "Data source")} value={source} onChange={setSource} items={[["live", t("Наживо", "Live")], ["replay", t("Запис ринку", "Recording")]]} /><p className="text-soft">{t("У запису можна прискорити час. Рахунки в цих режимах окремі.", "The recording can run faster than real time. Each mode has its own account.")}</p></>}
+          </section>
+          <section><h2 className={h2}>{t("Реальна торгівля", "Real trading")}</h2><p className="m-0 text-soft">{t("Вимкнена. У застосунку немає коду, який міг би підписати чи надіслати справжню транзакцію.", "Off. The app has no code that could sign or send a real transaction.")}</p></section>
+          <section><h2 className={h2}>{t("Почати спочатку", "Start over")}</h2><p className="mt-0 text-soft">{t("Стирає віртуальний рахунок, угоди й журнал.", "Erases the virtual account, trades and log.")}</p><div className="flex flex-wrap gap-3"><Button look="danger" onClick={() => void act({ type: "reset" }).then((x) => x && say("plain", t("Рахунок порожній.", "The account is empty.")))}>{t("Порожній рахунок", "Empty account")}</Button>{backend instanceof ReplayBackend && <Button look="quiet" onClick={() => backend.restart()}>{t("Запис спочатку", "Restart the recording")}</Button>}</div></section>
+        </div>
       </div>
-      <p className="m-0"><Link href="/" className="text-violet">{t("Як це працює, безпека, комісії та ризики", "How it works, security, fees and risks")}</Link></p>
-    </div>
+    </Page>
   );
 }

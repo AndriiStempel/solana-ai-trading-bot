@@ -1,0 +1,52 @@
+import type { CheckId, Decision, ExitReason } from "./engine";
+import type { ReasonCode } from "./signals";
+import type { Block, Kind } from "./types";
+import type { Phase } from "./world";
+
+export type T = (uk: string, en: string) => string;
+type Words = [uk: string, en: string];
+
+const BLOCK: Record<Block, Words> = {
+  issuer: ["Емітент може додруковувати або заморожувати токен", "The issuer can mint more or freeze tokens"],
+  holders: ["Понад 60% належить найбільшим власникам", "Top holders own more than 60%"],
+  thin: ["Замало ліквідності, менше $100 тис", "Too little liquidity, under $100K"],
+  inactive: ["Замало торгів за добу", "Too little trading in 24 hours"],
+  flagged: ["Токен позначено як підозрілий", "The token is flagged as suspicious"],
+};
+const REASON: Record<ReasonCode, Words> = {
+  trend_up: ["тренд угору", "uptrend"], trend_down: ["тренд униз", "downtrend"], momentum_up: ["імпульс росте", "momentum rising"], breakout: ["пробій максимуму за 6 год", "breakout above the 6h high"],
+  volume: ["об'єм вищий за звичний", "volume above usual"], above_vwap: ["ціна вища за VWAP", "price above VWAP"], hot: ["перегрів за RSI", "overheated by RSI"], flat: ["виразного сигналу немає", "no clear signal"],
+};
+const CHECK: Record<CheckId, Words> = {
+  confidence: ["Впевненість від 55%", "Confidence of 55% or more"], fresh: ["Ціна свіжа", "Price is fresh"], token: ["Токен пройшов відбір", "Token passed screening"], stop: ["Stop-loss на відстані 0,5–15%", "Stop-loss 0.5–15% away"],
+  reward: ["Ціль щонайменше в 1,2 раза далі за стоп", "Target at least 1.2 times the stop"], size: ["Розмір у межах ліміту", "Size within the limit"], cash: ["Вистачає USDC", "Enough USDC"], slots: ["Є місце для позиції", "A position slot is free"],
+  held: ["Пари ще немає в портфелі", "Pair not already held"], daily: ["Денний збиток у межах ліміту", "Daily loss within the limit"], slippage: ["Вплив на ціну в межах ліміту", "Price impact within the limit"],
+  liquidity: ["Ліквідності достатньо", "Enough liquidity"], pause: ["Немає паузи після збитків", "No pause after losses"], reentry: ["Минуло 3 год після попередньої угоди", "3 hours since the last trade"],
+};
+const FAIL: Record<CheckId, Words> = {
+  confidence: ["впевненість нижча за 55%", "confidence is under 55%"], fresh: ["ціна застаріла", "the price is stale"], token: ["токен не пройшов відбір", "the token failed screening"], stop: ["stop-loss надто близько або далеко", "the stop-loss is too near or too far"],
+  reward: ["ціль заблизька для такого стопа", "the target is too near for this stop"], size: ["розмір понад ліміт", "the size exceeds the limit"], cash: ["бракує вільних USDC", "not enough free USDC"], slots: ["усі місця для позицій зайняті", "every position slot is taken"],
+  held: ["пара вже в портфелі", "the pair is already held"], daily: ["вичерпано денний ліміт збитку", "the daily loss limit is used up"], slippage: ["угода надто зсуне ціну", "the trade would move the price too much"],
+  liquidity: ["замало ліквідності", "too little liquidity"], pause: ["пауза після серії збитків", "paused after a losing streak"], reentry: ["цю пару щойно закрито", "this pair was just closed"],
+};
+const EXIT: Record<ExitReason, Words> = {
+  stop: ["Stop-loss", "Stop-loss"], take: ["Take-profit", "Take-profit"], trail: ["Trailing stop", "Trailing stop"], time: ["Вийшов час", "Time limit"], signal: ["Сигнал зламався", "Signal broke"],
+  liquidity: ["Впала ліквідність", "Liquidity fell"], ai: ["Рішення AI", "AI decision"], manual: ["Закрито вручну", "Closed by hand"], withdraw: ["Продано для виводу", "Sold to withdraw"],
+};
+const KIND: Record<Kind, Words> = { major: ["Основні", "Majors"], meme: ["Меми", "Memes"], defi: ["DeFi", "DeFi"], stock: ["Акції", "Stocks"], other: ["Інші", "Other"] };
+const OUTCOME: Record<Decision["outcome"], Words> = { opened: ["Купив", "Bought"], closed: ["Продав", "Sold"], hold: ["Чекає", "Holds off"], blocked: ["Відхилено ризиком", "Blocked by risk"] };
+const PHASE: Record<Phase, Words> = { off: ["Зупинено", "Stopped"], wait: ["Пауза після збитків", "Paused after losses"], scan: ["Сканує ринок", "Scanning the market"], think: ["Аналізує кандидатів", "Analysing candidates"], hold: ["Веде позиції", "Managing positions"] };
+
+const say = <K extends string>(map: Record<K, Words>) => (t: T, k: K) => t(map[k][0], map[k][1]);
+export const blockText = say(BLOCK);
+export const reasonText = say(REASON);
+export const checkText = say(CHECK);
+export const failText = say(FAIL);
+export const exitText = say(EXIT);
+export const kindText = say(KIND);
+export const outcomeText = say(OUTCOME);
+export const phaseText = say(PHASE);
+
+const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
+/** Claude's own words when it decided, otherwise the facts the rules used. */
+export const whyText = (t: T, d: Pick<Decision, "why" | "codes">) => d.why || `${cap(d.codes.map((c) => reasonText(t, c)).join(", "))}.`;

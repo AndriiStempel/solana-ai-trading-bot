@@ -1,205 +1,187 @@
 "use client";
 
+import type { Wallet } from "@wallet-standard/base";
 import { AnimatePresence, motion, MotionConfig } from "framer-motion";
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import * as engine from "@/lib/demo/engine";
-import type { Lang } from "@/lib/format";
-import { signedUsd, tokens } from "@/lib/format";
-import { reasonText } from "@/lib/text";
+import type { Backend, View } from "@/lib/client/backend";
+import { LiveBackend } from "@/lib/client/live";
+import { recording, ReplayBackend } from "@/lib/client/replay";
+import * as wallets from "@/lib/client/wallet";
+import { signedUsd, type Lang } from "@/lib/format";
+import type { Action } from "@/lib/terminal/actions";
+import { exitText, type T } from "@/lib/terminal/text";
+import { SOL_MINT } from "@/lib/terminal/world";
 
-export type T = (uk: string, en: string) => string;
-export type Phase = "review" | "wallet" | "signed" | "sent" | "confirmed" | "finalized" | "rejected" | "failed";
-export type Notify = { trades: boolean; transfers: boolean };
-export type TxRequest = {
-  title: string;
-  lines: { label: string; value: ReactNode }[];
-  note?: ReactNode;
-  cta: string;
-  done: string;
-  apply: (s: engine.DemoState, now: number) => engine.DemoState;
-  back?: () => void;
-};
-type Panel = "deposit" | "withdraw" | "tx" | null;
-type Toast = { id: number; tone: "gain" | "loss" | "plain"; text: string };
+export type Source = "live" | "replay";
+export type PhoneTab = "chart" | "pairs" | "ai" | "trades";
+export type Panel = "deposit" | "withdraw" | "wallet" | null;
+export type Linked = { wallet: Wallet; address: string; balance: wallets.Balance | null; failed: boolean };
+/** Asks Claude for JSON. Present only where the page is hosted with that ability. */
+export type AskClaude = (prompt: string) => Promise<unknown>;
 
 type Store = {
-  ready: boolean;
-  s: engine.DemoState;
-  now: number;
-  lang: Lang;
-  t: T;
-  setLang: (l: Lang) => void;
-  notify: Notify;
-  setNotify: (n: Notify) => void;
-  failNext: boolean;
-  setFailNext: (v: boolean) => void;
-  reset: (filled: boolean) => void;
-  panel: Panel;
-  setPanel: (p: Panel) => void;
-  tx: { req: TxRequest; phase: Phase; error?: string } | null;
-  request: (req: TxRequest) => void;
-  sign: () => void;
-  reject: () => void;
-  toWallet: () => void;
+  t: T; lang: Lang; setLang: (l: Lang) => void;
+  source: Source; setSource: (s: Source) => void; onlyReplay: boolean; snapshotUrl: string;
+  backend: Backend | null; view: View | null; failed: boolean;
+  act: (a: Action) => Promise<boolean>;
+  pick: string; setPick: (mint: string) => void;
+  radar: boolean; setRadar: (v: boolean) => void;
+  tab: PhoneTab; setTab: (v: PhoneTab) => void;
+  panel: Panel; setPanel: (p: Panel) => void;
+  linked: Linked | null; link: (w: Wallet) => Promise<void>; unlink: () => void; refreshBalance: () => void;
+  ask: AskClaude | null;
+  say: (tone: Tone, text: string) => void;
 };
+type Tone = "gain" | "loss" | "plain";
 
 const Ctx = createContext<Store | null>(null);
 export const useStore = () => useContext(Ctx)!;
 
-const STATE_KEY = "tradbot-demo-v1";
-const PREFS_KEY = "tradbot-prefs-v1";
-export const BOT_EVERY_MS = 12_000;
-
-const read = (key: string) => {
+const PREFS = "tradbot-prefs-v3";
+const readPrefs = (): { lang?: Lang; source?: Source; wallet?: string } => {
   try {
-    return JSON.parse(localStorage.getItem(key) ?? "null");
+    return JSON.parse(localStorage.getItem(PREFS) ?? "{}") ?? {};
   } catch {
-    return null;
+    return {};
   }
 };
-const write = (key: string, value: unknown) => {
+const writePrefs = (change: object) => {
   try {
-    localStorage.setItem(key, JSON.stringify(value));
+    localStorage.setItem(PREFS, JSON.stringify({ ...readPrefs(), ...change }));
   } catch {
-    /* Private mode or a full quota: the demo still works, it only forgets on reload. */
+    /* Storage is off: choices last until the page closes. */
   }
 };
 
-export const inFlight = (p?: Phase) => p === "signed" || p === "sent" || p === "confirmed";
-
-export function Providers({ children }: { children: ReactNode }) {
-  const [s, setS] = useState<engine.DemoState>(engine.emptyState);
-  const [ready, setReady] = useState(false);
-  const [now, setNow] = useState(0);
-  const [lang, setLang] = useState<Lang>("uk");
-  const [notify, setNotify] = useState<Notify>({ trades: true, transfers: true });
-  const [failNext, setFailNext] = useState(false);
+export function Providers({ children, onlyReplay = false, ask = null }: { children: ReactNode; onlyReplay?: boolean; ask?: AskClaude | null }) {
+  const snapshotUrl = onlyReplay ? "snapshot.json" : "/snapshot.json";
+  const [lang, setLangState] = useState<Lang>("uk");
+  const [source, setSourceState] = useState<Source | null>(null);
+  const [backend, setBackend] = useState<Backend | null>(null);
+  const [view, setView] = useState<View | null>(null);
+  const [failed, setFailed] = useState(false);
+  const [pick, setPick] = useState(SOL_MINT);
+  const [radar, setRadar] = useState(false);
+  const [tab, setTab] = useState<PhoneTab>("chart");
   const [panel, setPanel] = useState<Panel>(null);
-  const [tx, setTx] = useState<Store["tx"]>(null);
-  const [toasts, setToasts] = useState<Toast[]>([]);
-  const state = useRef(s);
-  const timers = useRef<ReturnType<typeof setTimeout>[]>([]);
+  const [linked, setLinked] = useState<Linked | null>(null);
+  const [toasts, setToasts] = useState<{ id: number; tone: Tone; text: string }[]>([]);
   const t = useCallback<T>((uk, en) => (lang === "uk" ? uk : en), [lang]);
 
-  const commit = useCallback((next: engine.DemoState) => {
-    state.current = next;
-    setS(next);
-    write(STATE_KEY, next);
-  }, []);
-
-  const toast = useCallback((tone: Toast["tone"], text: string) => {
+  const say = useCallback((tone: Tone, text: string) => {
     const id = Math.random();
     setToasts((all) => [...all.slice(-2), { id, tone, text }]);
     setTimeout(() => setToasts((all) => all.filter((x) => x.id !== id)), 5000);
   }, []);
 
   useEffect(() => {
-    const prefs = read(PREFS_KEY);
-    if (prefs?.lang === "en" || prefs?.lang === "uk") setLang(prefs.lang);
-    if (prefs?.notify) setNotify(prefs.notify);
-    const saved = read(STATE_KEY);
-    commit(saved?.version === 1 ? saved : engine.seededState(Date.now()));
-    setNow(Date.now());
-    setReady(true);
-    const tick = setInterval(() => setNow(Date.now()), 1500);
+    const p = readPrefs();
+    if (p.lang === "en") setLangState("en");
+    setSourceState(onlyReplay || p.source === "replay" ? "replay" : "live");
+  }, [onlyReplay]);
+  useEffect(() => void (document.documentElement.lang = lang), [lang]);
+
+  useEffect(() => {
+    if (!source) return;
+    let live = true;
+    let made: Backend | null = null;
+    setView(null);
+    setBackend(null);
+    setFailed(false);
+    const start = (b: Backend) => {
+      made = b;
+      b.subscribe(() => setView(b.view()));
+      setBackend(b);
+      setView(b.view());
+    };
+    if (source === "live") start(new LiveBackend());
+    else recording(snapshotUrl).then((rec) => live && start(new ReplayBackend(rec))).catch(() => live && setFailed(true));
     return () => {
-      clearInterval(tick);
-      timers.current.forEach(clearTimeout);
+      live = false;
+      made?.stop();
     };
-  }, [commit]);
+  }, [source, snapshotUrl]);
 
+  /* Announce what the bot did since the last view. The first view only sets the mark. */
+  const seen = useRef<{ mode: string; closed: string | undefined; opened: number } | null>(null);
   useEffect(() => {
-    document.documentElement.lang = lang;
-    if (ready) write(PREFS_KEY, { lang, notify });
-  }, [lang, notify, ready]);
+    if (!view) return void (seen.current = null);
+    const { closed, positions } = view.state;
+    const opened = positions.reduce((a, p) => Math.max(a, p.openedAt), 0);
+    const was = seen.current;
+    seen.current = { mode: view.mode, closed: closed[0]?.id, opened };
+    if (!was || was.mode !== view.mode) return;
+    if (closed[0] && closed[0].id !== was.closed && closed[0].reason !== "manual" && closed[0].reason !== "withdraw") say(closed[0].pnl >= 0 ? "gain" : "loss", `${closed[0].sym}: ${exitText(t, closed[0].reason).toLowerCase()}, ${signedUsd(lang, closed[0].pnl)}`);
+    else if (opened > was.opened) say("plain", t(`Бот купив ${positions[0].sym}`, `The bot bought ${positions[0].sym}`));
+  }, [view, say, t, lang]);
 
-  useEffect(() => {
-    if (!ready) return;
-    const point = setInterval(() => state.current.vault && commit(engine.mark(state.current, Date.now())), 60_000);
-    return () => clearInterval(point);
-  }, [ready, commit]);
+  const loadBalance = useCallback((address: string) => {
+    wallets.balance(address).then(
+      (balance) => setLinked((l) => (l?.address === address ? { ...l, balance, failed: false } : l)),
+      () => setLinked((l) => (l?.address === address ? { ...l, failed: true } : l)),
+    );
+  }, []);
+  const accept = useCallback((wallet: Wallet, address: string) => {
+    setLinked({ wallet, address, balance: null, failed: false });
+    writePrefs({ wallet: wallet.name });
+    loadBalance(address);
+  }, [loadBalance]);
 
+  /* A wallet connected before returns on its own if it still trusts this site; no window opens. */
   useEffect(() => {
-    if (!ready || !s.running) return;
-    const loop = setInterval(() => {
-      const next = engine.botCycle(state.current, Date.now());
-      if (next === state.current) return;
-      const d = next.decisions[0];
-      const trade = d?.txId ? next.txs.find((x) => x.id === d.txId) : undefined;
-      commit(next);
-      if (trade && notify.trades) {
-        const got = trade.deltas[1];
-        toast(
-          trade.pnl === undefined ? "plain" : trade.pnl >= 0 ? "gain" : "loss",
-          trade.pnl === undefined
-            ? t(`Бот купив ${tokens(lang, got.sym, got.units)}: ${reasonText(t, d.reason).toLowerCase()}`, `Bot bought ${tokens(lang, got.sym, got.units)}: ${reasonText(t, d.reason).toLowerCase()}`)
-            : t(`Бот продав ${d.token}, результат ${signedUsd(lang, trade.pnl)}`, `Bot sold ${d.token}, result ${signedUsd(lang, trade.pnl)}`),
-        );
+    if (onlyReplay) return;
+    const name = readPrefs().wallet;
+    if (!name) return;
+    let done = false;
+    const again = () => {
+      const w = wallets.solanaWallets().find((x) => x.name === name);
+      if (!w || done) return;
+      done = true;
+      wallets.connect(w, true).then((a) => a && accept(w, a)).catch(() => {});
+    };
+    again();
+    return wallets.onWallets(again);
+  }, [onlyReplay, accept]);
+  const current = linked?.wallet;
+  useEffect(() => {
+    if (!current) return;
+    return wallets.onAccount(current, (a) => (a ? accept(current, a) : setLinked(null)));
+  }, [current, accept]);
+
+  const store = useMemo<Store>(() => ({
+    t, lang, source: source ?? "live", onlyReplay, snapshotUrl, backend, view, failed, pick, setPick, radar, setRadar, tab, setTab, panel, setPanel, linked, say, ask,
+    setLang: (l) => (setLangState(l), writePrefs({ lang: l })),
+    setSource: (s) => (setSourceState(s), writePrefs({ source: s })),
+    act: async (a) => {
+      try {
+        await backend!.act(a);
+        return true;
+      } catch {
+        say("loss", t("Дію не виконано. Перевірте суму та спробуйте ще раз.", "That did not go through. Check the amount and try again."));
+        return false;
       }
-    }, BOT_EVERY_MS);
-    return () => clearInterval(loop);
-  }, [ready, s.running, commit, notify.trades, toast, t, lang]);
-
-  const store = useMemo<Store>(() => {
-    const phase = (p: Phase, error?: string) => setTx((x) => x && { ...x, phase: p, error });
-    return {
-      ready, s, now, lang, t, setLang, notify, setNotify, failNext, setFailNext, panel, setPanel, tx,
-      reset: (filled) => {
-        timers.current.forEach(clearTimeout);
-        setTx(null);
-        commit(filled ? engine.seededState(Date.now()) : engine.emptyState());
-      },
-      request: (req) => {
-        if (!inFlight(tx?.phase)) setTx({ req, phase: "review" });
-        setPanel("tx");
-      },
-      toWallet: () => phase("wallet"),
-      reject: () => phase("rejected"),
-      sign: () => {
-        const req = tx?.req;
-        if (!req || tx.phase !== "wallet") return;
-        const fail = failNext;
-        phase("signed");
-        const at = (ms: number, fn: () => void) => timers.current.push(setTimeout(fn, ms));
-        at(800, () => phase("sent"));
-        if (fail) {
-          at(2600, () => {
-            setFailNext(false);
-            phase("failed", t("Мережа не підтвердила транзакцію вчасно. Кошти залишилися на місці.", "The network did not confirm the transaction in time. Your funds did not move."));
-          });
-          return;
-        }
-        at(2000, () => phase("confirmed"));
-        at(4200, () => {
-          try {
-            commit(req.apply(state.current, Date.now()));
-            phase("finalized");
-            if (notify.transfers) toast("plain", req.done);
-          } catch {
-            phase("failed", t("Транзакцію скасовано: баланс змінився, поки ви підписували. Перевірте суму та спробуйте ще раз.", "The transaction was cancelled because the balance changed while you were signing. Check the amount and try again."));
-          }
-        });
-      },
-    };
-  }, [ready, s, now, lang, t, notify, failNext, panel, tx, commit, toast]);
+    },
+    link: async (w) => {
+      const address = await wallets.connect(w);
+      if (address) accept(w, address);
+    },
+    unlink: () => {
+      if (linked) void wallets.disconnect(linked.wallet).catch(() => {});
+      writePrefs({ wallet: undefined });
+      setLinked(null);
+    },
+    refreshBalance: () => linked && loadBalance(linked.address),
+  }), [t, lang, source, onlyReplay, snapshotUrl, backend, view, failed, pick, radar, tab, panel, linked, say, ask, accept, loadBalance]);
 
   return (
     <Ctx.Provider value={store}>
       <MotionConfig reducedMotion="user">
         {children}
-        <div className="pointer-events-none fixed inset-x-4 top-20 z-40 flex flex-col items-end gap-2" role="status">
+        <div className="pointer-events-none fixed inset-x-4 top-16 z-40 flex flex-col items-end gap-2" role="status">
           <AnimatePresence>
             {toasts.map((x) => (
-              <motion.div
-                key={x.id}
-                layout
-                initial={{ opacity: 0, x: 40 }}
-                animate={{ opacity: 1, x: 0 }}
-                exit={{ opacity: 0, x: 40 }}
-                className="max-w-sm rounded-xl bg-raised px-4 py-3 text-[15px] shadow-xl shadow-bg"
-              >
-                <span className={`mr-2 inline-block size-2 rounded-full ${x.tone === "gain" ? "bg-gain" : x.tone === "loss" ? "bg-loss" : "bg-violet"}`} />
-                {x.text}
+              <motion.div key={x.id} layout initial={{ opacity: 0, x: 40 }} animate={{ opacity: 1, x: 0 }} exit={{ opacity: 0, x: 40 }} className="max-w-sm rounded-md border border-line bg-raised px-4 py-2.5">
+                <span className={`mr-2 inline-block size-2 rounded-full ${x.tone === "gain" ? "bg-gain" : x.tone === "loss" ? "bg-loss" : "bg-peach"}`} />{x.text}
               </motion.div>
             ))}
           </AnimatePresence>

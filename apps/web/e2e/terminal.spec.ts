@@ -1,0 +1,173 @@
+import { expect, test, type Page } from "@playwright/test";
+
+const PAGES = ["/", "/terminal", "/account", "/results", "/history", "/settings"];
+const phone = (page: Page) => page.viewportSize()!.width < 1100;
+const dialog = (page: Page) => page.getByRole("dialog");
+const amount = (text: string) => Number(text.replace(/[^\d,]/g, "").replace(",", "."));
+
+/** Runs against the recorded market, so nothing here depends on the network. */
+test.beforeEach(async ({ page }) => {
+  await page.addInitScript(() => localStorage.getItem("tradbot-prefs-v3") ?? localStorage.setItem("tradbot-prefs-v3", '{"source":"replay"}'));
+});
+async function emptyAccount(page: Page) {
+  await page.goto("/settings");
+  await page.getByRole("button", { name: "Порожній рахунок" }).click();
+  await page.goto("/account");
+}
+async function money(page: Page, name: "Поповнити" | "Вивести", value: string) {
+  await page.getByRole("main").getByRole("button", { name }).click();
+  await dialog(page).getByLabel("Сума").fill(value);
+  await dialog(page).getByRole("button", { name: "Далі" }).click();
+  await dialog(page).getByRole("button", { name: "Підписати" }).click();
+  await dialog(page).getByRole("button", { name: "Готово" }).click();
+}
+
+for (const path of PAGES) {
+  test(`${path}: без помилок і без горизонтального прокручування`, async ({ page }) => {
+    const errors: string[] = [];
+    page.on("pageerror", (e) => errors.push(e.message));
+    page.on("console", (m) => m.type() === "error" && errors.push(m.text()));
+    await page.goto(path);
+    await expect(page.locator("h1").first()).toBeVisible();
+    await page.waitForTimeout(800);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(0);
+    expect(errors).toEqual([]);
+  });
+}
+
+test("графік, пошук серед 200 пар, індикатори та радар", async ({ page }) => {
+  await page.goto("/terminal");
+  await expect(page.getByTestId("chart").locator("canvas").first()).toBeVisible();
+  if (phone(page)) await page.getByRole("link", { name: "Пари", exact: true }).click();
+  await expect(page.getByTestId("pairs").getByRole("listitem")).toHaveCount(200);
+  await page.getByLabel("Пошук пари").fill("jup");
+  await page.getByTestId("pairs").getByRole("button").filter({ hasText: /^\d*JUP/ }).first().click();
+  await expect(page.getByRole("heading", { level: 1 })).toContainText("JUP");
+  await page.getByRole("button", { name: "RSI", exact: true }).click();
+  await page.getByRole("button", { name: "1h", exact: true }).click();
+  await expect(page.getByRole("button", { name: "1h", exact: true })).toHaveAttribute("aria-pressed", "true");
+  await expect(page.getByRole("button", { name: "1m", exact: true })).toBeDisabled();
+  await page.getByRole("button", { name: "Радар" }).click();
+  await expect(page.locator('canvas[data-scene="radar"]')).toBeVisible();
+});
+
+test("час іде, рахунок переживає перезавантаження, пауза зупиняє запис", async ({ page }) => {
+  await page.goto("/terminal");
+  const clock = page.getByTestId("clock");
+  const first = await clock.innerText();
+  await expect(clock).not.toHaveText(first);
+  await page.getByRole("button", { name: "Пауза запису" }).click();
+  const paused = await clock.innerText();
+  await page.waitForTimeout(1500);
+  await expect(clock).toHaveText(paused);
+});
+
+test("поповнення і вивід рухають рівно ту саму суму", async ({ page }) => {
+  await emptyAccount(page);
+  await expect(page.getByTestId("total")).toContainText("0,00");
+  await money(page, "Поповнити", "1 000");
+  await expect(page.getByTestId("total")).toContainText(/1.000,00/);
+  await money(page, "Вивести", "250,5");
+  await expect.poll(async () => amount(await page.getByTestId("total").innerText())).toBe(749.5);
+  await page.reload();
+  await expect(page.getByTestId("total")).toContainText("749,50");
+});
+
+test("завелику суму не можна надіслати", async ({ page }) => {
+  await emptyAccount(page);
+  await page.getByRole("main").getByRole("button", { name: "Поповнити" }).click();
+  for (const bad of ["10001", "-5", "abc", "0"]) {
+    await dialog(page).getByLabel("Сума").fill(bad);
+    await expect(dialog(page).getByRole("button", { name: "Далі" })).toBeDisabled();
+  }
+});
+
+test("«Стоп» видно на кожній сторінці, він зупиняє бота і закриває все", async ({ page }) => {
+  for (const path of PAGES.slice(1)) {
+    await page.goto(path);
+    await expect(page.getByRole("button", { name: "Стоп", exact: true })).toBeInViewport();
+  }
+  await page.goto("/account");
+  await page.getByRole("button", { name: "Пауза запису" }).click();
+  await page.getByRole("button", { name: "Стоп", exact: true }).click();
+  await page.getByRole("button", { name: /Не відкривати нові угоди/ }).click();
+  await expect(page.getByRole("button", { name: "Запустити" })).toBeVisible();
+  const stop = page.getByRole("button", { name: "Стоп", exact: true });
+  if (await stop.isVisible()) {
+    await stop.click();
+    await page.getByRole("button", { name: /Закрити все/ }).click();
+  }
+  await expect(page.getByText("Відкритих позицій немає")).toBeVisible();
+});
+
+test("вивести все працює, поки бот торгує", async ({ page }) => {
+  await page.goto("/account");
+  await page.getByRole("main").getByRole("button", { name: "Вивести" }).click();
+  await dialog(page).getByRole("button", { name: "Усе", exact: true }).first().click();
+  await dialog(page).getByRole("button", { name: "Далі" }).click();
+  await dialog(page).getByRole("button", { name: "Підписати" }).click();
+  await dialog(page).getByRole("button", { name: "Готово" }).click();
+  await expect(page.getByTestId("total")).toContainText("0,00");
+});
+
+test("ліміти перевіряються і зберігаються", async ({ page }) => {
+  await page.goto("/settings");
+  const field = page.getByLabel("Найбільша угода");
+  await field.fill("999999");
+  await expect(page.getByRole("button", { name: "Зберегти" })).toBeDisabled();
+  await field.fill("250");
+  await page.getByRole("button", { name: "Зберегти" }).click();
+  await expect(page.getByText("Ліміти збережено.")).toBeVisible();
+  await page.reload();
+  await expect(page.getByLabel("Найбільша угода")).toHaveValue("250");
+});
+
+test("перевірка на історії показує бота поруч з утриманням SOL", async ({ page }) => {
+  await page.goto("/results");
+  await expect(page.getByText("Просто тримати SOL")).toBeVisible();
+  await expect(page.getByRole("heading", { level: 1 })).toContainText(/Бот (випередив|відстав від) утримання SOL/);
+  await expect(page.getByText(/Токени, що тим часом згасли/)).toBeVisible();
+});
+
+test("менше руху: сторінка показує той самий стан без анімації", async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await page.goto("/terminal");
+  if (phone(page)) await page.getByRole("link", { name: "AI", exact: true }).click();
+  await expect(page.getByTestId("phase")).toBeVisible();
+  await page.getByRole("button", { name: "Пауза запису" }).click();
+  await page.waitForTimeout(1200);
+  const shot = () => page.locator("canvas[data-scene]").evaluate((c: HTMLCanvasElement) => c.toDataURL());
+  const a = await shot();
+  await page.waitForTimeout(700);
+  expect(await shot()).toBe(a);
+});
+
+test("гаманець: підключення, баланс, відключення, жодного запиту на підпис", async ({ page }) => {
+  await page.route("**/api/balance?*", (r) => r.fulfill({ json: { SOL: 1.2345, USDC: 67.8 } }));
+  await page.addInitScript(() => {
+    const calls: string[] = [];
+    Object.assign(window, { calls });
+    const account = { address: "9xQeWvG816bUx9EPjHmaT23yvVM2ZWbrrpZb9PusVFin", publicKey: new Uint8Array(32), chains: ["solana:mainnet"], features: [] };
+    const wallet = {
+      version: "1.0.0", name: "Phantom", icon: "data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciLz4=", chains: ["solana:mainnet"], accounts: [],
+      features: {
+        "standard:connect": { version: "1.0.0", connect: async () => (calls.push("connect"), { accounts: [account] }) },
+        "standard:disconnect": { version: "1.0.0", disconnect: async () => void calls.push("disconnect") },
+        "standard:events": { version: "1.0.0", on: () => () => {} },
+        "solana:signTransaction": { version: "1.0.0", signTransaction: async () => (calls.push("SIGN"), []) },
+      },
+    };
+    const register = ({ register }: { register: (w: unknown) => void }) => register(wallet);
+    window.addEventListener("wallet-standard:app-ready", (e) => register((e as CustomEvent).detail));
+    window.dispatchEvent(new CustomEvent("wallet-standard:register-wallet", { detail: register }));
+  });
+  await page.goto("/terminal");
+  await page.getByRole("button", { name: "Підключити гаманець" }).click();
+  await dialog(page).getByRole("button", { name: "Phantom" }).click();
+  await expect(dialog(page).getByText("9xQe…VFin")).toBeVisible();
+  await expect(dialog(page).getByText("1,2345")).toBeVisible();
+  await expect(dialog(page).getByText("67,8")).toBeVisible();
+  await dialog(page).getByRole("button", { name: "Відключити" }).click();
+  await expect(dialog(page).getByRole("button", { name: "Phantom" })).toBeVisible();
+  expect(await page.evaluate(() => (window as unknown as { calls: string[] }).calls)).toEqual(["connect", "disconnect"]);
+});

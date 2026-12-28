@@ -1,90 +1,120 @@
 "use client";
 
-import { motion } from "framer-motion";
-import { Bot, CandlestickChart, Ellipsis, History, Vault, Wallet, type LucideIcon } from "lucide-react";
+import { CandlestickChart, Ellipsis, List, OctagonX, Pause, Play, RotateCcw, Sparkles, ArrowLeftRight, Wallet, type LucideIcon } from "lucide-react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import type { ReactNode } from "react";
-import { botStatus } from "@/lib/demo/engine";
-import { inFlight, useStore } from "./providers";
-import { TxDialogs } from "./tx-dialogs";
-import { cx, PageSkeleton, StatusDot } from "./ui";
+import { useEffect, useRef, useState, type ReactNode } from "react";
+import type { View } from "@/lib/client/backend";
+import { ReplayBackend, SPEEDS } from "@/lib/client/replay";
+import { dateTime, num, short, usd } from "@/lib/format";
+import { phaseText } from "@/lib/terminal/text";
+import { useStore, type PhoneTab } from "./providers";
+import { Dialogs, vaultValue } from "./tx-dialogs";
+import { Button, cx, Num } from "./ui";
 
-export function Logo() {
+/** Five dots at different heights: a candle chart and the particles of the core in one mark. */
+export function Mark({ size = 30 }: { size?: number }) {
+  return <svg width={size} height={size} viewBox="0 0 32 32" aria-hidden><rect width="32" height="32" rx="7" fill="#6c4ddb" /><g fill="#f3eae0"><circle cx="7" cy="21" r="2" /><circle cx="12" cy="15" r="2.4" /><circle cx="24.500" cy="9" r="2.200" /></g><circle cx="18" cy="19.500" r="4.200" fill="#ffb48c" /></svg>;
+}
+export const Logo = () => <span className="display inline-flex items-center gap-2.5 text-[15px] font-medium text-ink"><Mark />AI Trading Bot</span>;
+
+const PHASE_DOT = { off: "bg-mute", wait: "bg-violet", scan: "bg-ink", think: "bg-peach", hold: "bg-gain" };
+
+function StopControl({ view }: { view: View }) {
+  const { t, act, say, setPanel } = useStore();
+  const [open, setOpen] = useState(false);
+  const box = useRef<HTMLDivElement>(null);
+  const { running, vault, positions } = view.state;
+  useEffect(() => {
+    if (!open) return;
+    const off = (e: Event) => (e instanceof KeyboardEvent ? e.key === "Escape" : !box.current?.contains(e.target as Node)) && setOpen(false);
+    addEventListener("pointerdown", off);
+    addEventListener("keydown", off);
+    return () => {
+      removeEventListener("pointerdown", off);
+      removeEventListener("keydown", off);
+    };
+  }, [open]);
+  if (!vault) return <Button className="!min-h-10 !px-4" onClick={() => setPanel("deposit")}>{t("Поповнити", "Fund")}</Button>;
+  const item = "block w-full rounded-md px-3 py-2.5 text-left hover:bg-line";
   return (
-    <span className="inline-flex items-center gap-2.5 font-semibold tracking-tight">
-      <span className="grid size-9 place-items-center rounded-full bg-violet-strong text-white"><Vault size={19} aria-hidden /></span>
-      AI Trading Bot
-    </span>
+    <div ref={box} className="relative flex gap-2">
+      {!running && <Button className="!min-h-10 !px-3 sm:!px-4" aria-label={t("Запустити", "Start")} onClick={() => void act({ type: "run", on: true })}><Play size={17} aria-hidden /><span className={positions.length > 0 ? "hidden sm:inline" : undefined}>{t("Запустити", "Start")}</span></Button>}
+      {(running || positions.length > 0) && <button type="button" aria-expanded={open} onClick={() => setOpen(!open)} className="flex min-h-10 items-center gap-2 rounded-md bg-loss px-3 font-bold sm:px-4 text-bg hover:bg-[#ff7d95]"><OctagonX size={18} aria-hidden />{t("Стоп", "Stop")}</button>}
+      {open && (
+        <div className="absolute right-0 top-12 z-40 w-72 rounded-lg border border-line bg-raised p-1.5 shadow-xl shadow-bg">
+          {running && <button type="button" className={item} onClick={() => { setOpen(false); void act({ type: "run", on: false }).then((ok) => ok && say("plain", t("Нових угод не буде. Стопи відкритих позицій працюють.", "No new trades. Stops on open positions keep working."))); }}><b className="block">{t("Не відкривати нові угоди", "Stop opening new trades")}</b><span className="text-[15px] text-soft">{t("Відкриті позиції залишаться під stop-loss", "Open positions stay under their stop-loss")}</span></button>}
+          {positions.length > 0 && <button type="button" className={item} onClick={() => { setOpen(false); void act({ type: "closeAll" }).then((ok) => ok && say("plain", t("Усе закрито в USDC, бот зупинений.", "Everything is closed to USDC and the bot is stopped."))); }}><b className="block text-loss">{t(`Закрити все (${positions.length})`, `Close everything (${positions.length})`)}</b><span className="text-[15px] text-soft">{t("Продати в USDC за ринком і зупинити бота", "Sell to USDC at market and stop the bot")}</span></button>}
+        </div>
+      )}
+    </div>
   );
 }
 
-export function DemoBanner() {
-  const { t } = useStore();
+function Strip({ view }: { view: View }) {
+  const { t, lang, backend } = useStore();
+  if (backend instanceof ReplayBackend) {
+    return (
+      <div className="no-bar flex h-10 items-center gap-3 overflow-x-auto whitespace-nowrap border-b border-line bg-peach-deep px-4 text-[15px]">
+        <button type="button" onClick={() => (backend.ended ? backend.restart() : backend.set({ playing: !backend.playing }))} aria-label={backend.ended ? t("Повторити запис", "Replay the recording") : backend.playing ? t("Пауза запису", "Pause the recording") : t("Продовжити запис", "Resume the recording")} className="grid size-9 shrink-0 place-items-center rounded-md text-peach hover:bg-line">{backend.ended ? <RotateCcw size={17} /> : backend.playing ? <Pause size={17} /> : <Play size={17} />}</button>
+        <span className="num"><b className="text-peach">{t("Запис реального ринку", "Recording of the real market")}</b> <span data-testid="clock">{dateTime(lang, view.now)}</span></span>
+        <span role="group" aria-label={t("Швидкість", "Speed")} className="flex">{SPEEDS.map((s) => <button key={s} type="button" aria-pressed={backend.speed === s} onClick={() => backend.set({ speed: s })} className={cx("num min-h-9 rounded-md px-2 font-semibold", backend.speed === s ? "text-ink" : "text-mute hover:text-ink")}>×{s}</button>)}</span>
+        <span className="text-soft">{backend.ended ? t("Запис закінчився.", "The recording has ended.") : t("Гроші віртуальні, угоди вирішують правила.", "The money is virtual; rules decide the trades.")}</span>
+      </div>
+    );
+  }
+  const bad = view.problem === "offline" ? t("Немає зв'язку із сервером. Дані на екрані застаріли.", "The server is unreachable. What you see is out of date.") : view.problem?.startsWith("claude") ? t("Claude не відповів, тож цикл пройшов без угод.", "Claude did not answer, so the cycle made no trades.") : view.problem ? t("Джерело даних відповідає з перебоями. За застарілими цінами бот не торгує.", "A data source is struggling. The bot does not trade on stale prices.") : null;
   return (
-    <p className="m-0 bg-warn px-4 py-1.5 text-center text-sm font-medium text-bg">
-      {t("Демо: гаманець, ціни та угоди вигадані. Мережа Solana не використовується.", "Demo: the wallet, prices and trades are invented. The Solana network is not used.")}
-    </p>
+    <div className="no-bar flex h-10 items-center gap-3 overflow-x-auto whitespace-nowrap border-b border-line px-4 text-[15px] text-soft">
+      <span><b className="text-gain">{t("Наживо", "Live")}</b> {t("реальні ціни, віртуальні гроші", "real prices, virtual money")}</span>
+      <span>{view.analyst === "claude" ? t("Рішення: Claude", "Decisions: Claude") : t("Рішення: правила, ключ Claude не задано", "Decisions: rules, no Claude key set")}</span>
+      {view.pending > 0 && <span className="num">{t(`Історію ще завантажую: ${view.pending} пар`, `Loading history: ${view.pending} pairs left`)}</span>}
+      {bad && <span className="font-semibold text-warn">{bad}</span>}
+    </div>
   );
 }
 
 export function Shell({ children }: { children: ReactNode }) {
-  const { t, s, now, ready, tx, panel, setPanel } = useStore();
+  const { t, lang, view, failed, setPanel, linked, tab, setTab, setRadar } = useStore();
   const path = usePathname();
-  const nav: [string, string, LucideIcon][] = [
-    ["/account", t("Рахунок", "Account"), Wallet],
-    ["/market", t("Ринок", "Market"), CandlestickChart],
-    ["/bot", t("Бот", "Bot"), Bot],
-    ["/history", t("Історія", "History"), History],
-  ];
-  const active = (href: string) => path === href || path.startsWith(href + "/");
-  const status = ready ? botStatus(s, now) : "none";
-  const statusText = { none: t("Сейфа ще немає", "No vault yet"), stopped: t("Бот зупинений", "Bot stopped"), running: t("Бот працює", "Bot running"), expired: t("Дозвіл бота минув", "Bot permission expired") }[status];
-
+  const [more, setMore] = useState(false);
+  useEffect(() => setMore(false), [path, tab]);
+  const pages: [string, string][] = [["/terminal", t("Термінал", "Terminal")], ["/account", t("Сейф", "Vault")], ["/results", t("Перевірка", "Backtest")], ["/history", t("Історія", "History")], ["/settings", t("Налаштування", "Settings")]];
+  const phone: [PhoneTab, string, LucideIcon][] = [["chart", t("Графік", "Chart"), CandlestickChart], ["pairs", t("Пари", "Pairs"), List], ["ai", "AI", Sparkles], ["trades", t("Угоди", "Trades"), ArrowLeftRight]];
+  const terminal = path === "/terminal";
+  const value = view ? vaultValue(view) : 0;
   return (
-    <>
-      <DemoBanner />
-      <header className="sticky top-0 z-30 border-b border-line bg-bg">
-        <div className="mx-auto flex h-16 max-w-[1240px] items-center gap-6 px-4 sm:px-6">
-          <Link href="/" className="text-ink no-underline"><Logo /></Link>
-          <nav aria-label={t("Розділи", "Sections")} className="hidden h-full gap-1 md:flex">
-            {[...nav, ["/settings", t("Налаштування", "Settings"), Ellipsis] as const].map(([href, text]) => (
-              <Link key={href} href={href} aria-current={active(href) ? "page" : undefined} className={cx("relative flex items-center px-3 no-underline transition-colors", active(href) ? "text-ink" : "text-soft hover:text-ink")}>
-                {text}
-                {active(href) && <motion.span layoutId="nav" className="absolute inset-x-3 bottom-0 h-[3px] rounded-t bg-violet" />}
-              </Link>
-            ))}
+    <div style={{ "--top": "98px" } as React.CSSProperties}>
+      <header className="sticky top-0 z-30 bg-bg">
+        <div className="flex h-[58px] items-center gap-3 border-b border-line px-3 sm:px-4">
+          <Link href="/" className="shrink-0 no-underline" aria-label={t("AI Trading Bot, головна", "AI Trading Bot, home")}><Mark /></Link>
+          <nav aria-label={t("Розділи", "Sections")} className="hidden h-full wide:flex">
+            {pages.map(([href, name]) => <Link key={href} href={href} aria-current={path === href ? "page" : undefined} className={cx("flex items-center border-b-2 px-3 font-semibold no-underline", path === href ? "border-violet text-ink" : "border-transparent text-soft hover:text-ink")}>{name}</Link>)}
           </nav>
-          <div className="ml-auto flex items-center gap-3">
-            {inFlight(tx?.phase) && panel !== "tx" && (
-              <button type="button" onClick={() => setPanel("tx")} className="min-h-9 rounded-full bg-violet-deep px-3 text-sm text-ink">{t("Транзакція в дорозі", "Transaction pending")}</button>
-            )}
-            {ready && (
-              <Link href="/bot" className="flex min-h-11 items-center gap-2.5 text-[15px] text-soft no-underline hover:text-ink" aria-label={statusText}>
-                <StatusDot status={status} />
-                <span className="hidden lg:inline">{statusText}</span>
-              </Link>
+          <div className="ml-auto flex items-center gap-2 sm:gap-4">
+            {view && (
+              <>
+                <span className="hidden items-center gap-2 text-soft xl:flex"><span className={cx("size-2 rounded-full", PHASE_DOT[view.phase])} aria-hidden />{phaseText(t, view.phase)}</span>
+                <Link href="/account" className="text-right leading-tight text-ink no-underline"><span className="block text-[13px] text-mute">{t("Віртуальний сейф", "Virtual vault")}</span><Num value={value} format={(n) => usd(lang, n)} className="font-bold" /></Link>
+                <button type="button" onClick={() => setPanel("wallet")} aria-label={linked ? t("Гаманець підключено", "Wallet connected") : t("Підключити гаманець", "Connect wallet")} className="num flex min-h-10 items-center gap-2 rounded-md bg-raised px-3 font-semibold hover:bg-line"><Wallet size={18} className={linked ? "text-gain" : "text-soft"} aria-hidden /><span className="hidden sm:inline">{linked ? `${short(linked.address)}${linked.balance ? ` · ${num(lang, linked.balance.SOL, 3)} SOL` : ""}` : t("Підключити гаманець", "Connect wallet")}</span></button>
+                <StopControl view={view} />
+              </>
             )}
           </div>
         </div>
+        {view ? <Strip view={view} /> : <div className="h-10 border-b border-line" />}
       </header>
-      <main className="mx-auto max-w-[1240px] px-4 pb-32 pt-6 sm:px-6 md:pb-16 md:pt-8">
-        {ready ? (
-          <motion.div key={path} initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.25 }}>{children}</motion.div>
-        ) : (
-          <PageSkeleton />
-        )}
+      <main>
+        {view ? children : failed ? <p className="p-8">{t("Не вдалося завантажити запис ринку. Оновіть сторінку.", "The market recording did not load. Refresh the page.")}</p> : <div className="grid gap-4 p-6" role="status" aria-label={t("Завантаження", "Loading")}><div className="skeleton h-10 w-64" /><div className="skeleton h-[60dvh]" /></div>}
       </main>
-      <nav aria-label={t("Нижнє меню", "Bottom menu")} className="fixed inset-x-0 bottom-0 z-30 grid grid-cols-5 border-t border-line bg-panel pb-[env(safe-area-inset-bottom)] md:hidden">
-        {[...nav, ["/settings", t("Ще", "More"), Ellipsis] as [string, string, LucideIcon]].map(([href, text, Icon]) => (
-          <Link key={href} href={href} aria-current={active(href) ? "page" : undefined} className={cx("relative flex h-16 flex-col items-center justify-center gap-1 text-[13px] no-underline", active(href) ? "text-ink" : "text-mute")}>
-            {active(href) && <motion.span layoutId="tab" className="absolute top-0 h-[3px] w-10 rounded-b bg-violet" />}
-            <Icon size={22} aria-hidden />
-            {text}
-          </Link>
-        ))}
+      <nav aria-label={t("Нижнє меню", "Bottom menu")} className="fixed inset-x-0 bottom-0 z-30 border-t border-line bg-panel pb-[env(safe-area-inset-bottom)] wide:hidden">
+        {more && <div className="grid border-b border-line px-2 py-1">{pages.slice(1).map(([href, name]) => <Link key={href} href={href} onClick={() => setMore(false)} className="flex min-h-12 items-center px-3 text-lg font-semibold text-ink no-underline">{name}</Link>)}</div>}
+        <div className="grid h-16 grid-cols-5">
+          {phone.map(([k, name, Icon]) => <Link key={k} href="/terminal" onClick={() => (setTab(k), setMore(false), setRadar(false))} aria-current={terminal && tab === k ? "page" : undefined} className={cx("flex flex-col items-center justify-center gap-0.5 text-sm no-underline", terminal && tab === k ? "text-peach" : "text-soft")}><Icon size={22} aria-hidden />{name}</Link>)}
+          <button type="button" aria-expanded={more} onClick={() => setMore(!more)} className={cx("flex flex-col items-center justify-center gap-0.5 text-sm", !terminal ? "text-peach" : "text-soft")}><Ellipsis size={22} aria-hidden />{t("Ще", "More")}</button>
+        </div>
       </nav>
-      {ready && <TxDialogs />}
-    </>
+      <Dialogs />
+    </div>
   );
 }

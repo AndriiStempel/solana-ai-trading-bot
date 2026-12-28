@@ -5,23 +5,26 @@
 @theme {
   --color-*: initial;
   --color-white: #ffffff;
-  --color-bg: #0e0c14;
-  --color-panel: #171421;
-  --color-raised: #211d2e;
-  --color-line: #2c273b;
-  --color-ink: #f3f1f9;
-  --color-soft: #b6b0c8;
-  --color-mute: #918aa6;
-  --color-violet: #8f73ff;
-  --color-violet-strong: #6a4be0;
-  --color-violet-deep: #271d52;
-  --color-gain: #35c48d;
-  --color-gain-deep: #113328;
-  --color-loss: #f4687c;
-  --color-loss-deep: #3d1824;
-  --color-warn: #e6a83c;
-  --color-warn-deep: #35280f;
-  --font-sans: "Onest Variable", "Onest", system-ui, sans-serif;
+  --color-bg: #130e1a;
+  --color-panel: #1b1524;
+  --color-raised: #271f32;
+  --color-line: #352a42;
+  --color-ink: #f3eae0;
+  --color-soft: #bfb2bf;
+  --color-mute: #988b9f;
+  --color-violet: #a084ff;
+  --color-violet-strong: #6c4ddb;
+  --color-violet-deep: #2b2150;
+  --color-peach: #ffb48c;
+  --color-peach-deep: #40271f;
+  --color-gain: #3ddc97;
+  --color-gain-deep: #123a2b;
+  --color-loss: #ff6480;
+  --color-loss-deep: #451a28;
+  --color-warn: #f2c14e;
+  --font-sans: "Fira Sans Condensed", "Arial Narrow", system-ui, sans-serif;
+  --font-display: "Unbounded Variable", "Unbounded", system-ui, sans-serif;
+  --breakpoint-wide: 1100px;
 }
 
 @layer base {
@@ -39,12 +42,17 @@
     color: var(--color-ink);
     font-family: var(--font-sans);
     font-size: 16px;
-    line-height: 1.5;
+    line-height: 1.45;
     overflow-x: clip;
   }
-  h1, h2, h3 {
+  h1, h2 {
+    font-family: var(--font-display);
+    font-weight: 500;
     text-wrap: balance;
     letter-spacing: -0.02em;
+  }
+  h3 {
+    text-wrap: balance;
   }
   p {
     text-wrap: pretty;
@@ -74,22 +82,19 @@
 @utility no-bar {
   scrollbar-width: none;
 }
+@utility display {
+  font-family: var(--font-display);
+  letter-spacing: -0.02em;
+}
+@utility thin-bar {
+  scrollbar-width: thin;
+  scrollbar-color: var(--color-line) transparent;
+}
 @utility skeleton {
   border-radius: 8px;
   background: var(--color-raised);
   animation: breathe 1.4s ease-in-out infinite;
 }
-@utility pulse-ring {
-  &::after {
-    content: "";
-    position: absolute;
-    inset: 0;
-    border-radius: 999px;
-    background: currentColor;
-    animation: ring 2s ease-out infinite;
-  }
-}
-
 dialog {
   margin: auto;
   padding: 0;
@@ -115,10 +120,6 @@ dialog[open] {
 
 @keyframes breathe {
   50% { opacity: 0.45; }
-}
-@keyframes ring {
-  from { transform: scale(1); opacity: 0.6; }
-  to { transform: scale(2.8); opacity: 0; }
 }
 @keyframes rise {
   from { transform: translateY(24px); opacity: 0; }

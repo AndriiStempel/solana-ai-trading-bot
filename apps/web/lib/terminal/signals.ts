@@ -1,0 +1,77 @@
+import { atrPct, ema, macd, rsi, vwap } from "./indicators";
+import type { Candle } from "./types";
+
+export const BAR = 900_000;
+/** Bars needed before a score means anything. */
+export const WARMUP = 60;
+
+/** Numbers behind a score. All distances are in units of ATR, so calm and wild tokens compare. */
+export type Features = {
+  close: number;
+  trend: number;
+  momentum: number;
+  breakout: number;
+  vwapGap: number;
+  rsi: number;
+  atr: number;
+  /** Last hour's volume against the usual hour of the past day. */
+  volume: number;
+  high: number;
+  low: number;
+  score: number;
+};
+
+const squash = (x: number) => Math.tanh(x);
+
+/** Scores every closed bar from that bar and earlier ones only, so a backtest cannot see the future. */
+export function analyse(cs: Candle[]): (Features | null)[] {
+  const close = cs.map((c) => c.c);
+  const e9 = ema(close, 9);
+  const e21 = ema(close, 21);
+  const e55 = ema(close, 55);
+  const m = macd(close);
+  const r = rsi(close);
+  const vw = vwap(cs, 96);
+  const atr = atrPct(cs);
+  return cs.map((c, i) => {
+    if (i < WARMUP) return null;
+    const a = Math.max(atr[i]!, 0.0004);
+    const unit = a * c.c;
+    let high = 0;
+    let low = Infinity;
+    for (let k = i - 24; k < i; k++) {
+      high = Math.max(high, cs[k].h);
+      low = Math.min(low, cs[k].l);
+    }
+    let hour = 0;
+    let day = 0;
+    const span = Math.min(i, 96);
+    for (let k = 0; k < span; k++) {
+      day += cs[i - k].v;
+      if (k < 4) hour += cs[i - k].v;
+    }
+    const volume = day > 0 ? hour / ((day * 4) / span) : 0;
+    const trend = (0.5 * (e9[i]! - e21[i]!) + 0.5 * (e21[i]! - e55[i]!)) / unit;
+    const momentum = m.hist[i]! / unit;
+    const breakout = (c.c - high) / unit;
+    const vwapGap = (c.c - vw[i]!) / unit;
+    const hot = Math.max(0, r[i]! - 74) * 1.1 + Math.max(0, vwapGap - 6) * 2;
+    const raw = 50 + 16 * squash(trend * 0.8) + 12 * squash(momentum * 2.5) + 10 * squash(breakout * 0.6 + 0.6) + 8 * squash(vwapGap * 0.3) + 5 * squash((volume - 1) * 0.8) * Math.sign(trend) - hot;
+    return { close: c.c, trend, momentum, breakout, vwapGap, rsi: r[i]!, atr: a, volume, high, low, score: Math.round(Math.max(0, Math.min(100, raw))) };
+  });
+}
+
+export type ReasonCode = "trend_up" | "momentum_up" | "breakout" | "volume" | "above_vwap" | "hot" | "trend_down" | "flat";
+
+/** The strongest facts behind a score, in plain categories the interface can translate. */
+export function reasons(f: Features): ReasonCode[] {
+  const out: ReasonCode[] = [];
+  if (f.trend > 0.35) out.push("trend_up");
+  if (f.trend < -0.35) out.push("trend_down");
+  if (f.breakout > 0) out.push("breakout");
+  if (f.momentum > 0.08) out.push("momentum_up");
+  if (f.volume > 1.5) out.push("volume");
+  if (f.vwapGap > 0.5) out.push("above_vwap");
+  if (f.rsi > 74) out.push("hot");
+  return out.length ? out.slice(0, 4) : ["flat"];
+}

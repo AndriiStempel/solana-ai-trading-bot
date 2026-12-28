@@ -9,5 +9,5 @@ export default defineConfig({
     { name: "desktop", use: { ...devices["Desktop Chrome"], viewport: { width: 1280, height: 860 } } },
     { name: "phone", use: { ...devices["Pixel 7"], viewport: { width: 360, height: 780 } } },
   ],
-  webServer: { command: "npx next start -p 3100", port: 3100, reuseExistingServer: !process.env.CI },
+  webServer: { command: "npx next start -p 3100", env: { MARKET: "off" }, port: 3100, reuseExistingServer: !process.env.CI },
 });

@@ -1,9 +1,11 @@
-/** The single-file preview has no server, so each route becomes a plain #name. */
-export const toHash = (path: string) => (path === "/" ? "#home" : path === "/settings" ? "#preferences" : "#" + path.slice(1).replace("/", "-"));
+/** The static build has no server, so each route becomes a plain #name. The terminal opens first. */
+const NAMES: Record<string, string> = { "/": "home", "/terminal": "terminal", "/account": "vault", "/results": "backtest", "/history": "history", "/settings": "preferences" };
+/* Links inside the landing page (#how, #fees) must not leave it. */
+const LANDING = ["home", "how", "security", "fees", "risks"];
 
+export const toHash = (path: string) => `#${NAMES[path] ?? "terminal"}`;
 export function toPath(hash: string): string {
   const name = hash.slice(1);
-  if (name === "preferences") return "/settings";
-  if (/^market-(sol|jup|jto|pyth)$/.test(name)) return name.replace("market-", "/market/");
-  return ["account", "market", "bot", "history"].includes(name) ? "/" + name : "/";
+  if (LANDING.includes(name)) return "/";
+  return Object.keys(NAMES).find((p) => NAMES[p] === name) ?? "/terminal";
 }
