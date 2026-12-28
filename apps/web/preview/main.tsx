@@ -10,7 +10,7 @@ import { Shell } from "@/components/shell";
 import { Terminal } from "@/components/terminal";
 import { usePathname } from "./shim-navigation";
 
-type Sample = { json(input: string): Promise<unknown> };
+type Sample = { json(input: string, opts?: { cache?: boolean }): Promise<unknown> };
 declare global {
   interface Window {
     claude?: { use(name: "sample"): Promise<Sample | null> };
@@ -32,7 +32,7 @@ function App() {
 function Root() {
   const [ask, setAsk] = useState<AskClaude | null>(null);
   useEffect(() => {
-    window.claude?.use("sample").then((s) => s && setAsk(() => (prompt: string) => s.json(prompt)), () => {});
+    window.claude?.use("sample").then((s) => s && setAsk(() => (prompt: string) => s.json(prompt, { cache: false })), () => {});
   }, []);
   return <Providers onlyReplay ask={ask}><App /></Providers>;
 }
