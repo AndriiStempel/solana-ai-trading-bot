@@ -133,3 +133,31 @@ test("наживо: вікно не чекає на ціни, а бот стар
   await expect(box).toBeHidden();
   await expect(page.getByText(/у сейфі \$1/)).toBeVisible();
 });
+
+test("нові монети: окремий рахунок купує лише після шести перевірок і дає продати вручну", async ({ page, context }) => {
+  await context.addInitScript(() => localStorage.setItem("tradbot-prefs-v3", '{"source":"live"}'));
+  await play(context, { now: T, bars: () => [], price: (m) => rec.quotePrice(m, T) ?? 0.002 });
+  const coin = (id: string, symbol: string) => ({ id, name: symbol, symbol, decimals: 6, usdPrice: 0.002, liquidity: 60_000, firstPool: { createdAt: new Date(Date.now() - 3_600_000).toISOString() }, audit: { devMints: 1 }, stats5m: { numBuys: 40, numSells: 10, priceChange: 4, buyVolume: 9, sellVolume: 3 } });
+  const coins = [coin("GoodCoin1111111111111111111111111111111pump", "GOOD"), coin("BadCoin11111111111111111111111111111111pump", "BAD")];
+  await context.route("https://api.jup.ag/tokens/**", (r) => r.fulfill({ json: coins }));
+  await context.route("https://api.jup.ag/swap/**", (r) => {
+    const q = new URL(r.request().url()).searchParams;
+    const amount = Number(q.get("amount"));
+    return r.fulfill({ json: { outAmount: String(Math.round(coins.some((c) => c.id === q.get("outputMint")) ? amount / 0.00201 : amount * 0.00199)) } });
+  });
+  await context.route("https://api.rugcheck.xyz/**", (r) => r.fulfill({ json: { mintAuthority: null, token: { supply: 1e15 }, transferFee: { pct: 0 }, graphInsidersDetected: 0, knownAccounts: {}, topHolders: [{ address: "a", owner: "b", pct: 5 }], markets: [{ lp: { lpLockedPct: r.request().url().includes("BadCoin") ? 10 : 100, quoteUSD: 1, baseUSD: 1 } }] } }));
+  await page.goto("/overview");
+  await begin(page);
+  await page.goto("/fresh");
+  await page.getByRole("button", { name: /Запустити з/ }).click();
+  const lab = page.getByTestId("lab");
+  /* The look for coins runs once a minute; a reload starts one at once, as a returning visitor would see. */
+  await page.reload();
+  await expect(lab.getByRole("listitem").filter({ hasText: "GOOD" })).toBeVisible();
+  await lab.getByRole("button", { name: "Перевірки" }).click();
+  await expect(lab.getByRole("listitem").filter({ hasText: "BAD" })).toContainText("ліквідність не заблоковано");
+  await lab.getByRole("button", { name: /Відкриті/ }).click();
+  await lab.getByRole("button", { name: "Продати" }).click();
+  await lab.getByRole("button", { name: "Закриті 1" }).click();
+  await expect(lab.getByRole("listitem")).toContainText("вручну");
+});

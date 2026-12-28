@@ -26,11 +26,11 @@ export function Landing() {
           <div>
             <h1 className="m-0 text-[clamp(32px,4.6vw,56px)] leading-[1.08]">{t("200 пар Solana. Один AI, який за ними стежить.", "200 Solana pairs. One AI watching them.")}</h1>
             <p className="mb-7 mt-5 max-w-[52ch] text-xl text-soft">{t("Він оцінює реальний ринок, сам відкриває і закриває угоди та пояснює кожну. Поки що на віртуальні гроші, щоб ви побачили результат до того, як ризикувати.", "It scores the real market, opens and closes trades itself and explains each one. For now with virtual money, so you see the results before risking anything.")}</p>
-            <Link href="/terminal" className={buttonClass("primary", "min-h-13 px-7 text-lg no-underline")}>{t("Відкрити термінал", "Open the terminal")}</Link>
+            <Link href="/terminal" className={buttonClass("primary", "min-h-13 px-7 text-lg no-underline")}>{view && !view.state.vault ? t("Запустити демо", "Start the demo") : t("Відкрити термінал", "Open the terminal")}</Link>
           </div>
           <div>
             <Core className="h-[clamp(300px,42vw,520px)]" />
-            <p className="m-0 text-center text-soft">{view && <><b className="text-peach">{phaseText(t, view.phase)}.</b> {t(`Кожна точка це одна з ${view.rows.length} пар.`, `Each dot is one of ${view.rows.length} pairs.`)}</>}</p>
+            <p className="m-0 text-center text-soft">{view && <><b className="text-peach">{view.state.vault ? phaseText(t, view.phase) : t("Чекає на запуск", "Waiting for you to start")}.</b> {t(`Кожна точка це одна з ${view.rows.length} пар.`, `Each dot is one of ${view.rows.length} pairs.`)}</>}</p>
           </div>
         </section>
         <section id="how" className="bg-violet-deep">

@@ -15,7 +15,7 @@ export function Settings() {
     ["riskPct", t("Можна втратити на одній угоді", "One trade may lose"), "%"], ["maxOpenRiskPct", t("Можна втратити на всіх відкритих разом", "All open trades may lose"), "%"], ["maxTradeUsd", t("Найбільша угода", "Largest trade"), "$"], ["maxPositions", t("Позицій одночасно", "Positions at once"), ""], ["maxPerKind", t("Позицій одного виду, наприклад мемів", "Positions of one kind, such as memes"), ""], ["maxTradesPerDay", t("Угод на день", "Trades per day"), ""], ["maxDailyLossUsd", t("Денний збиток, після якого стоп", "Daily loss that halts trading"), "$"], ["maxSlippagePct", t("Найбільший вплив на ціну", "Largest price impact"), "%"],
     ["minLiquidityUsd", t("Найменша ліквідність пари", "Smallest pair liquidity"), "$"], ["maxHoldHours", t("Тримати позицію не довше", "Hold a position at most"), t("год", "h")], ["lossStreak", t("Збитків поспіль до паузи", "Losses in a row before a pause"), ""],
   ];
-  const [text, setText] = useState(() => Object.fromEntries(fields.map(([k]) => [k, String(limits[k])])) as Record<NumericLimit, string>);
+  const [text, setText] = useState(() => Object.fromEntries(fields.map(([k]) => [k, String(limits[k]).replace(".", lang === "uk" ? "," : ".")])) as Record<NumericLimit, string>);
   const [sideways, setSideways] = useState(limits.sideways);
   const read = (k: NumericLimit) => { const n = parseAmount(text[k]); return n !== null && n >= LIMIT_RANGE[k][0] && n <= LIMIT_RANGE[k][1] && (!["maxPositions", "lossStreak", "maxPerKind", "maxTradesPerDay"].includes(k) || Number.isInteger(n)) ? n : null; };
   const ok = fields.every(([k]) => read(k) !== null);
@@ -39,7 +39,7 @@ export function Settings() {
             })}
             <Switch checked={sideways} onChange={setSideways} label={t("Угоди в русі вбік", "Sideways trades")} hint={t("Купувати біля нижнього краю, коли ринок стоїть. Самі угоди були збиткові, але загальний результат від них то кращав, то гіршав.", "Buy near the lower edge while the market goes nowhere. The trades themselves lost money, yet the overall result was sometimes better and sometimes worse with them.")} />
           </div>
-          <div className="mt-4 flex gap-3"><Button type="submit" disabled={!ok}>{t("Зберегти", "Save")}</Button><Button look="quiet" onClick={() => (setSideways(DEFAULT_LIMITS.sideways), setText(Object.fromEntries(fields.map(([k]) => [k, String(DEFAULT_LIMITS[k])])) as Record<NumericLimit, string>))}>{t("Типові значення", "Defaults")}</Button></div>
+          <div className="mt-4 flex gap-3"><Button type="submit" disabled={!ok}>{t("Зберегти", "Save")}</Button><Button look="quiet" onClick={() => (setSideways(DEFAULT_LIMITS.sideways), setText(Object.fromEntries(fields.map(([k]) => [k, String(DEFAULT_LIMITS[k]).replace(".", lang === "uk" ? "," : ".")])) as Record<NumericLimit, string>))}>{t("Типові значення", "Defaults")}</Button></div>
         </form>
         <div className="grid content-start gap-10">
           <section><h2 className={h2}>{t("Мова", "Language")}</h2><Tabs label={t("Мова", "Language")} value={lang} onChange={setLang} items={[["uk", "Українська"], ["en", "English"]]} /></section>

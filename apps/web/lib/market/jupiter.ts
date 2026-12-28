@@ -73,6 +73,8 @@ export const fetchPairs = async (): Promise<Pair[]> => selectPairs(await limiter
 
 /** The 30 newest tokens on Solana. */
 export const fetchRecent = () => limiter.json<JupToken[]>(`${HOST}/tokens/v2/recent`, { headers, tries: 1 });
+/** Tokens people trade right now, the most traded and the most active in turn. */
+export const fetchYoung = (round: number) => limiter.json<JupToken[]>(`${HOST}/tokens/v2/${round % 2 ? "toptrending/5m" : "toptraded/1h"}?limit=100`, { headers, tries: 1 });
 /** Up to 100 tokens by address. */
 export const fetchTokens = (mints: string[]) => limiter.json<JupToken[]>(`${HOST}/tokens/v2/search?query=${mints.slice(0, 100).join(",")}`, { headers, tries: 1 });
 

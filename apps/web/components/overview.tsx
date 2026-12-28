@@ -5,7 +5,7 @@ import Link from "next/link";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import type { View } from "@/lib/client/backend";
 import { BrowserBackend } from "@/lib/client/market";
-import { dateTime, day, num, price, short, signedPct, signedUsd, time, usd } from "@/lib/format";
+import { dateTime, day, ends, num, price, short, signedPct, signedUsd, time, usd } from "@/lib/format";
 import { byDay, byPair, exits, ladder, PERIODS, profit, type DaySum, type Period } from "@/lib/terminal/overview";
 import { exitText, phaseText } from "@/lib/terminal/text";
 import { useStore } from "./providers";
@@ -65,8 +65,8 @@ function ProfitCurve({ points }: { points: { t: number; v: number }[] }) {
           <text x={w - 5} y={y(0) < 26 ? y(0) + 15 : y(0) - 5} textAnchor="end" className="num fill-mute text-[13px]">$0</text>
           <path d={path} fill="none" stroke="url(#pl-line)" strokeWidth="2.5" strokeLinejoin="round" />
           <circle cx={x(at ?? n - 1)} cy={y(vs[at ?? n - 1])} r="5" fill={at === null ? "#ffb48c" : "#f3eae0"} stroke="#1b1524" strokeWidth="2" />
-          <text x={5} y={h - 4} className="fill-mute text-[13px]">{day(lang, points[0].t)}</text>
-          <text x={w - 5} y={h - 4} textAnchor="end" className="fill-mute text-[13px]">{day(lang, points[n - 1].t)}</text>
+          <text x={5} y={h - 4} className="fill-mute text-[13px]">{ends(lang, points[0].t, points[n - 1].t)[0]}</text>
+          <text x={w - 5} y={h - 4} textAnchor="end" className="fill-mute text-[13px]">{ends(lang, points[0].t, points[n - 1].t)[1]}</text>
         </svg>
       )}
       {at !== null && w > 0 && <div className="num pointer-events-none absolute top-0 whitespace-nowrap rounded-md border border-line bg-raised px-3 py-1.5 text-[15px]" style={{ left: Math.max(0, Math.min(w - 150, x(at) > w / 2 ? x(at) - 160 : x(at) + 12)) }}><div className="text-mute">{dateTime(lang, points[at].t)}</div><b className={tone(vs[at])}>{signedUsd(lang, vs[at])}</b></div>}

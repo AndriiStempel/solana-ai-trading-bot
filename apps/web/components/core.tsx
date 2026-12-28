@@ -123,7 +123,7 @@ export function Core({ radar = false, onPick, className }: { radar?: boolean; on
   const still = useReducedMotion();
   const [hover, setHover] = useState<{ row: Row; x: number; y: number } | null>(null);
   const dots = useRef(new Map<string, Dot>());
-  const scene: Scene = radar ? "radar" : (view?.phase ?? "off");
+  const scene: Scene = radar ? "radar" : (view?.state.vault ? view.phase : "scan");
   const latest = useRef({ scene, t });
   latest.current = { scene, t };
 

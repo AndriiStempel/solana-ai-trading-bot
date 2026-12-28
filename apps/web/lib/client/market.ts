@@ -1,5 +1,6 @@
 import { Feed } from "../market/feed";
 import { fetchTrades } from "../market/gecko";
+import { Lab } from "../market/lab";
 import POOLS from "../market/pools.json";
 import { apply, type Action } from "../terminal/actions";
 import { ruleProposals } from "../terminal/analyst";
@@ -29,6 +30,9 @@ export class BrowserBackend implements Backend {
   readonly tfs: Tf[] = ["15m", "1h", "4h", "1d"];
   /** The bot had been working before this visit and goes on by itself. */
   readonly resumes: boolean;
+  /** The separate account for new coins. */
+  readonly lab = new Lab(() => this.changed());
+  private readonly born = Date.now();
   private feed = new Feed({ ...POOLS }, 1_000);
   private state: engine.State;
   private seen: number;
@@ -76,6 +80,8 @@ export class BrowserBackend implements Backend {
     this.every(2_000, "cycle", () => this.cycle());
     this.every(30_000, "prices", () => this.prices(this.feed.pairs.map((p) => p.mint)));
     this.every(10_000, "open", () => this.prices([...this.held(), ...(this.open && Date.now() - this.openAt < 60_000 ? [this.open] : [])]));
+    this.every(15_000, "scan", () => this.lab.scan());
+    this.every(20_000, "lab", () => this.lab.watch());
     this.every(300_000, "mark", async () => {
       if (this.state.vault && this.priced() && this.missed === null) this.commit(engine.mark(this.state, this.feed.market()));
     });
@@ -263,7 +269,7 @@ export class BrowserBackend implements Backend {
   }
   private changed() {
     if (!this.feed.pairs.length && !this.problems.size) return;
-    this.current = { mode: "live", now: Date.now(), rows: this.feed.rows(), state: this.state, phase: this.phase(), analyst: "rules", problem: this.gone ? "elsewhere" : this.priced() || (!this.feed.price.size && !this.problems.size) ? null : ([...this.problems.values()][0] ?? "prices"), pending: this.feed.pending };
+    this.current = { mode: "live", now: Date.now(), rows: this.feed.rows(), state: this.state, phase: this.phase(), analyst: "rules", problem: this.gone ? "elsewhere" : this.priced() || Date.now() - this.born < 25_000 ? null : ([...this.problems.values()][0] ?? "prices"), pending: this.feed.pending };
     this.listeners.forEach((f) => f());
   }
   /** Another tab has taken the account over, or the page moves to other data. */
@@ -271,6 +277,7 @@ export class BrowserBackend implements Backend {
     if (this.gone) return;
     if (!why) this.saveAll();
     this.gone = true;
+    this.lab.halt();
     this.timers.forEach(clearInterval);
     removeEventListener("pagehide", this.saveAll);
     this.release();

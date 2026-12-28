@@ -49,3 +49,5 @@ export const dateTime = (lang: Lang, t: number) => df(lang, { day: "numeric", mo
 export const day = (lang: Lang, t: number) => df(lang, { day: "numeric", month: "long" }).format(t);
 export const time = (lang: Lang, t: number, seconds = false) => df(lang, { hour: "2-digit", minute: "2-digit", second: seconds ? "2-digit" : undefined }).format(t);
 export const short = (address: string) => `${address.slice(0, 4)}…${address.slice(-4)}`;
+/** Labels for the two ends of a time axis: hours when both fall on one day, dates otherwise. */
+export const ends = (lang: Lang, a: number, b: number): [string, string] => (day(lang, a) === day(lang, b) ? [time(lang, a), time(lang, b)] : [day(lang, a), day(lang, b)]);

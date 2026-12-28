@@ -3,11 +3,13 @@
 import { useEffect, useState } from "react";
 import { compact, num, short, signedPct } from "@/lib/format";
 import { outcome, QUIET, refresh, SETTLED_MS, watched, type Coin, type Sign } from "@/lib/market/fresh";
+import { BrowserBackend } from "@/lib/client/market";
+import { LabPanel } from "./lab";
 import { useStore } from "./providers";
 import { cx, Empty, Page, tone } from "./ui";
 
 export function Fresh() {
-  const { t, lang, framed } = useStore();
+  const { t, lang, framed, backend } = useStore();
   const [coins, setCoins] = useState<Coin[]>(watched);
   const [failed, setFailed] = useState(false);
   const [now, setNow] = useState(Date.now);
@@ -17,7 +19,7 @@ export function Fresh() {
     let timer: ReturnType<typeof setTimeout>;
     const run = async () => {
       if (!document.hidden) await refresh().then((c) => on && (setCoins(c), setFailed(false)), () => on && setFailed(true));
-      if (on) timer = setTimeout(run, 30_000);
+      if (on) timer = setTimeout(run, watched().length ? 30_000 : 10_000);
     };
     void run();
     const clock = setInterval(() => setNow(Date.now()), 5_000);
@@ -39,12 +41,14 @@ export function Fresh() {
   const serial = coins.filter((c) => c.signs.includes("serial")).length;
   return (
     <Page title={title}>
-      <p className="mt-0 max-w-[72ch] text-lg text-soft">{t("Монети, які щойно з'явилися на pump.fun та інших майданчиках Solana. Бот їх лише показує й ніколи не купує: у них ще немає історії цін, за якою працюють правила.", "Coins that have just appeared on pump.fun and other Solana launchpads. The bot only shows them and never buys: they have no price history for the rules to work with.")}</p>
+      <p className="mt-0 max-w-[72ch] text-lg text-soft">{t("Монети, які щойно з'явилися на pump.fun та інших майданчиках Solana. Основний бот їх не купує: у них ще немає історії цін, за якою працюють його правила.", "Coins that have just appeared on pump.fun and other Solana launchpads. The main bot does not buy them: they have no price history for its rules to work with.")}</p>
+      {backend instanceof BrowserBackend ? <LabPanel backend={backend} /> : <p className="text-soft">{t("Окремий рахунок для нових монет працює в режимі «Наживо». Його можна ввімкнути в налаштуваннях.", "The separate account for new coins works in live mode, which you can turn on in Settings.")}</p>}
+      <h2 className="mb-0 mt-10 text-xl">{t("Щойно створені", "Just created")}</h2>
       <div className="my-6 flex flex-wrap gap-x-14 gap-y-4">
         {([[t("Монет під наглядом", "Coins watched"), coins.length], [t("Від серійних творців", "From serial creators"), serial], [t("Втратили половину", "Lost half"), seen ? `${halved} ${t("з", "of")} ${seen}` : "–"], [t("Подвоїлися", "Doubled"), seen ? `${doubled} ${t("з", "of")} ${seen}` : "–"]] as const).map(([k, v]) => <div key={k}><div className="text-soft">{k}</div><div className="num display text-[clamp(24px,3vw,34px)] leading-tight">{v}</div></div>)}
       </div>
       {!seen && <p className="text-soft">{t(`Підсумок з'явиться, коли поспостерігаємо за монетами ${SETTLED_MS / 60_000} хвилин. Не закривайте вкладку й тримайте цю сторінку відкритою.`, `The outcome appears after watching the coins for ${SETTLED_MS / 60_000} minutes. Keep this page open.`)}</p>}
-      {failed && <p className="font-semibold text-warn" role="status">{t("Jupiter зараз не відповідає. Спробую ще раз за пів хвилини.", "Jupiter is not answering. Trying again in half a minute.")}</p>}
+      {failed && <p className="font-semibold text-warn" role="status">{t("Jupiter зараз не відповідає. Пробую ще раз.", "Jupiter is not answering. Trying again.")}</p>}
       {coins.length ? (
         <ul className="m-0 list-none divide-y divide-line border-y border-line p-0" aria-label={title}>
           {coins.map((c) => {

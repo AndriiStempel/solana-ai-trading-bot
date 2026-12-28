@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { dateTime, day, usd } from "@/lib/format";
+import { dateTime, ends as axis, usd } from "@/lib/format";
 import { useStore } from "./providers";
 
 export type Line = { name: string; color: string; dash?: boolean; values: number[] };
@@ -50,8 +50,8 @@ export function TimeChart({ times, lines, height = 220, title }: { times: number
         {w > 0 && n > 1 && (
           <svg width={w} height={height} role="img" aria-label={`${title}: ${lines.map((l) => `${l.name} ${usd(lang, l.values[0], 0)} → ${usd(lang, l.values[n - 1], 0)}`).join("; ")}`}>
             {grid.map((v) => <g key={v}><path d={`M${left} ${y(v)}H${w - right}`} stroke="#271f32" /></g>)}
-            <text x={left} y={height - 6} className="fill-mute text-[13px]">{day(lang, times[0])}</text>
-            <text x={w - right} y={height - 6} textAnchor="end" className="fill-mute text-[13px]">{day(lang, times[n - 1])}</text>
+            <text x={left} y={height - 6} className="fill-mute text-[13px]">{axis(lang, times[0], times[n - 1])[0]}</text>
+            <text x={w - right} y={height - 6} textAnchor="end" className="fill-mute text-[13px]">{axis(lang, times[0], times[n - 1])[1]}</text>
             {lines.map((l) => <path key={l.name} d={l.values.map((v, i) => `${i ? "L" : "M"}${x(i).toFixed(1)} ${y(v).toFixed(1)}`).join("")} fill="none" stroke={l.color} strokeWidth="2" strokeLinejoin="round" strokeDasharray={l.dash ? "6 4" : undefined} />)}
             {ends.map((e) => <text key={e.l.name} x={w - right + 6} y={e.y + 4} className="num fill-ink text-[14px] font-semibold">{usd(lang, e.l.values[n - 1], digits)}</text>)}
             {hover !== null && (
