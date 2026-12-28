@@ -38,7 +38,8 @@ function Orbit({ amount, slots, color }: { amount: number; slots: number; color:
 function StartBody({ backend }: { backend: BrowserBackend }) {
   const { t, lang, view, say, setPanel } = useStore();
   const [text, setText] = useState("1000");
-  const [failed, setFailed] = useState(false);
+  /** Pressed before the first prices came: the bot starts as soon as they do. */
+  const [waiting, setWaiting] = useState(false);
   const amount = parseAmount(text);
   const ok = amount !== null && amount >= START_RANGE[0] && amount <= START_RANGE[1];
   const shown = amount ?? 0;
@@ -46,16 +47,24 @@ function StartBody({ backend }: { backend: BrowserBackend }) {
   const { riskPct, maxOpenRiskPct, maxPositions } = view!.state.limits;
   const nearest = STEPS.reduce((best, s, i) => (Math.abs(s - shown) < Math.abs(STEPS[best] - shown) ? i : best), 0);
   const money = (n: number) => usd(lang, n, n < 10 && !Number.isInteger(n) ? 2 : 0);
+  const change = (v: string) => (setText(v), setWaiting(false));
   const start = () => {
     if (!ok) return;
+    if (!backend.priced()) return setWaiting(true);
     try {
       backend.begin(amount);
       setPanel(null);
       say("plain", t(`Бот стартував із ${money(amount)}. Він шукає перший сильний сигнал.`, `The bot started with ${money(amount)}. It is looking for the first strong signal.`));
     } catch {
-      setFailed(true);
+      setWaiting(true);
     }
   };
+  const go = useRef(start);
+  go.current = start;
+  /* Every view brings the latest prices, so this is the moment to try again. */
+  useEffect(() => {
+    if (waiting) go.current();
+  }, [waiting, view]);
   return (
     <form onSubmit={(e) => (e.preventDefault(), start())}>
       <div className="flex items-center gap-4 sm:gap-6">
@@ -64,18 +73,18 @@ function StartBody({ backend }: { backend: BrowserBackend }) {
           <div className="font-semibold" style={{ color: star.color }} aria-live="polite">{t(star.uk, star.en)}</div>
           <label className="display flex items-baseline text-[clamp(28px,8vw,38px)] leading-tight">
             <span aria-hidden className="text-mute">$</span>
-            <input value={text} onChange={(e) => (setText(e.target.value), setFailed(false))} inputMode="decimal" aria-label={t("Стартова сума", "Starting sum")} aria-invalid={!ok} aria-describedby="start-hint" className="num w-full min-w-0 bg-transparent outline-none" />
+            <input value={text} onChange={(e) => change(e.target.value)} inputMode="decimal" aria-label={t("Стартова сума", "Starting sum")} aria-invalid={!ok} aria-describedby="start-hint" className="num w-full min-w-0 bg-transparent outline-none" />
           </label>
           <p id="start-hint" className={cx("m-0 text-[15px]", ok ? "text-mute" : "text-loss")}>{t(`Від ${money(START_RANGE[0])} до ${money(START_RANGE[1])}, гроші віртуальні`, `From ${money(START_RANGE[0])} to ${money(START_RANGE[1])}, the money is virtual`)}</p>
         </div>
       </div>
-      <input type="range" min={0} max={STEPS.length - 1} step={1} value={nearest} onChange={(e) => (setText(String(STEPS[Number(e.target.value)])), setFailed(false))} aria-label={t("Вибрати суму", "Pick a sum")} aria-valuetext={money(STEPS[nearest])} className="mt-4 h-8 w-full cursor-pointer" style={{ accentColor: star.color }} />
+      <input type="range" min={0} max={STEPS.length - 1} step={1} value={nearest} onChange={(e) => change(String(STEPS[Number(e.target.value)]))} aria-label={t("Вибрати суму", "Pick a sum")} aria-valuetext={money(STEPS[nearest])} className="mt-4 h-8 w-full cursor-pointer" style={{ accentColor: star.color }} />
       <div className="grid grid-cols-4 gap-2">
-        {STARS.map((s) => <button key={s.from} type="button" aria-pressed={shown === s.from} onClick={() => (setText(String(s.from)), setFailed(false))} className={cx("num min-h-11 rounded-md border text-[15px] font-semibold", shown === s.from ? "border-violet bg-violet-deep text-ink" : "border-line text-soft hover:text-ink")}>{money(s.from)}</button>)}
+        {STARS.map((s) => <button key={s.from} type="button" aria-pressed={shown === s.from} onClick={() => change(String(s.from))} className={cx("num min-h-11 rounded-md border text-[15px] font-semibold", shown === s.from ? "border-violet bg-violet-deep text-ink" : "border-line text-soft hover:text-ink")}>{money(s.from)}</button>)}
       </div>
       <p className="mb-4 mt-4 text-soft">{ok ? t(`До ${maxPositions} угод одночасно. За стопами одна угода ризикує приблизно ${money((amount * riskPct) / 100)}, усі разом до ${money((amount * maxOpenRiskPct) / 100)}.`, `Up to ${maxPositions} trades at once. At its stop one trade risks about ${money((amount * riskPct) / 100)}, all together up to ${money((amount * maxOpenRiskPct) / 100)}.`) : t("Введіть суму в цих межах.", "Enter a sum within these limits.")}</p>
-      <Button type="submit" className="w-full" disabled={!ok}><Play size={18} aria-hidden />{ok ? t(`Запустити бота з ${money(amount)}`, `Start the bot with ${money(amount)}`) : t("Запустити бота", "Start the bot")}</Button>
-      {failed ? <p className="mb-0 text-loss" role="alert">{t("Свіжі ціни ще не надійшли. Спробуйте за кілька секунд.", "Current prices have not arrived yet. Try again in a few seconds.")}</p> : <p className="mb-0 text-center text-[15px] text-mute">{t("Відлік почнеться з цієї хвилини, на живих цінах. Можливий і плюс, і мінус.", "It counts from this minute, on live prices. It can end in profit or in loss.")}</p>}
+      <Button type="submit" className="w-full" disabled={!ok || waiting}><Play size={18} aria-hidden />{waiting ? t("Отримую свіжі ціни…", "Getting current prices…") : ok ? t(`Запустити бота з ${money(amount)}`, `Start the bot with ${money(amount)}`) : t("Запустити бота", "Start the bot")}</Button>
+      <p className="mb-0 text-center text-[15px] text-mute">{t("Відлік почнеться з цієї хвилини, на живих цінах. Можливий і плюс, і мінус.", "It counts from this minute, on live prices. It can end in profit or in loss.")}</p>
     </form>
   );
 }

@@ -136,18 +136,26 @@ export class BrowserBackend implements Backend {
   }
 
   private held = () => this.state.positions.map((p) => p.mint);
-  private priced = () => Date.now() - (this.feed.price.get(SOL_MINT)?.at ?? 0) < engine.STALE_MS;
+  /** Prices are fresh enough to trade on. */
+  priced = () => Date.now() - (this.feed.price.get(SOL_MINT)?.at ?? 0) < engine.STALE_MS;
 
   private async refreshPairs() {
     const res = await fetch("/api/pairs");
     if (!res.ok) throw new Error(`pairs answered ${res.status}`);
     this.feed.setPairs((await res.json()) as Pair[], this.held(), false);
     this.listed = Date.now();
+    this.changed();
     await this.prices(this.feed.pairs.map((p) => p.mint));
     await this.feed.findPools();
   }
   private async prices(mints: string[]) {
-    await this.feed.refreshPrices([...new Set(mints)]);
+    const before = this.feed.price.size;
+    try {
+      await this.feed.refreshPrices([...new Set(mints)]);
+    } finally {
+      /* The bot may have started before these pairs had a price, so they get their turn now. */
+      if (this.feed.price.size > before) this.look();
+    }
   }
 
   /** After a break, open trades wait for the candles of the gap, so these come first. */
@@ -211,22 +219,28 @@ export class BrowserBackend implements Backend {
     this.turn = this.turn.then(() => this.decide(cycle)).catch(() => {});
     await this.turn;
   }
-  /** A pair whose candles have just arrived is judged at once instead of at the next quarter hour. */
-  private look(mint?: string) {
+  /** A pair whose data has just arrived is judged at once instead of at the next quarter hour. No mint means all pairs. */
+  private look(mint = "") {
+    this.asked.add(mint);
     this.turn = this.turn.then(async () => {
+      /* Pairs that came while an earlier decision was waiting are judged together. */
+      const asked = this.asked;
+      if (!asked.size) return;
+      this.asked = new Set();
       const { running, lastCycle } = this.state;
       if (!running || this.gone || this.missed !== null || !this.priced() || !this.feed.feature(SOL_MINT) || Math.floor(Date.now() / BAR) > lastCycle) return;
-      await this.decide(lastCycle + 0.0001, mint);
+      await this.decide(lastCycle + 0.0001, asked.has("") ? undefined : asked);
     }).catch(() => {});
   }
+  private asked = new Set<string>();
   /** Decisions wait for each other, so two of them never spend the same money. */
   private turn: Promise<void> = Promise.resolve();
-  private async decide(cycle: number, only?: string) {
+  private async decide(cycle: number, only?: Set<string>) {
     this.thinking = true;
     this.changed();
     try {
       const { limits } = this.state;
-      const pick = () => this.feed.candidates(this.state).filter((c) => !only || c.pair.mint === only);
+      const pick = () => this.feed.candidates(this.state).filter((c) => !only || only.has(c.pair.mint));
       const wanted = ruleProposals(pick(), 0, limits).filter((p) => p.action === "buy").slice(0, 4);
       /* Quotes that do not come in time are replaced by an estimate from the pool's liquidity. */
       const quotes = (async () => {
@@ -248,10 +262,8 @@ export class BrowserBackend implements Backend {
     return s.positions.length ? "hold" : "scan";
   }
   private changed() {
-    if (!this.feed.pairs.length || !this.feed.price.size) {
-      if (!this.problems.size) return;
-    }
-    this.current = { mode: "live", now: Date.now(), rows: this.feed.rows(), state: this.state, phase: this.phase(), analyst: "rules", problem: this.gone ? "elsewhere" : this.priced() ? null : ([...this.problems.values()][0] ?? "prices"), pending: this.feed.pending };
+    if (!this.feed.pairs.length && !this.problems.size) return;
+    this.current = { mode: "live", now: Date.now(), rows: this.feed.rows(), state: this.state, phase: this.phase(), analyst: "rules", problem: this.gone ? "elsewhere" : this.priced() || (!this.feed.price.size && !this.problems.size) ? null : ([...this.problems.values()][0] ?? "prices"), pending: this.feed.pending };
     this.listeners.forEach((f) => f());
   }
   /** Another tab has taken the account over, or the page moves to other data. */

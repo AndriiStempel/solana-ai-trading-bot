@@ -46,10 +46,12 @@ export class Feed {
   }
 
   async refreshPrices(mints: string[]) {
-    if (!mints.length) return;
-    const got = await fetchPrices(mints);
-    const now = Date.now();
-    for (const [mint, v] of Object.entries(got)) this.tick(mint, v, now);
+    /* Each part counts as soon as it comes, so a late one does not hold up the rest. */
+    for (let i = 0; i < mints.length; i += 50) {
+      const got = await fetchPrices(mints.slice(i, i + 50));
+      const now = Date.now();
+      for (const [mint, v] of Object.entries(got)) this.tick(mint, v, now);
+    }
   }
 
   setBars(mint: string, raw: Candle[]) {

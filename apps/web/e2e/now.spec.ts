@@ -43,6 +43,7 @@ async function begin(page: Page, sum?: string) {
 const saved = (page: Page) => page.evaluate(() => JSON.parse(localStorage.getItem("tradbot-now-v1")!).state) as Promise<engine.State>;
 
 test("наживо: рахунок починається зараз, бот сам купує, а закрита вкладка не ховає стоп", async ({ page, context }) => {
+  test.setTimeout(90_000);
   await page.addInitScript(() => localStorage.setItem("tradbot-prefs-v3", '{"source":"live"}'));
   await page.clock.install({ time: T + MIN });
   await play(context, { now: T, bars: history(T), price: (m) => rec.quotePrice(m, T) });
@@ -61,7 +62,8 @@ test("наживо: рахунок починається зараз, бот с�
   await begin(page, "8000");
   await expect(page.getByText("Наживо", { exact: true })).toBeVisible();
   await expect(page.getByText("Запис реального ринку")).toHaveCount(0);
-  await expect(page.getByText(/^[1-9]\d* з 18$/)).toBeAttached({ timeout: 20_000 });
+  /* Quotes never answer here, so up to two decisions wait their full 10 s. */
+  await expect(page.getByText(/^[1-9]\d* з 18$/)).toBeAttached({ timeout: 30_000 });
   const s = await saved(page);
   expect(s.closed).toHaveLength(0);
   expect(s.net).toBe(8_000);
@@ -115,4 +117,19 @@ test("наживо: друга вкладка забирає бота собі",
   await expect(second.getByText(/у сейфі \$250/)).toBeVisible();
   await expect(page.getByText(/Бот працює в іншій вкладці/)).toBeAttached();
   await expect(second.getByText(/Бот працює в іншій вкладці/)).toHaveCount(0);
+});
+
+test("наживо: вікно не чекає на ціни, а бот стартує, щойно вони прийдуть", async ({ page, context }) => {
+  await context.addInitScript(() => localStorage.setItem("tradbot-prefs-v3", '{"source":"live"}'));
+  await play(context, { now: T, bars: () => [], price: (m) => rec.quotePrice(m, T) });
+  let open = () => {};
+  const gate = new Promise<void>((r) => (open = r));
+  await context.route("https://api.jup.ag/price/**", async (r) => (await gate, r.fallback()));
+  await page.goto("/overview");
+  const box = page.getByRole("dialog", { name: "З якої суми почнемо?" });
+  await box.getByRole("button", { name: /Запустити бота з/ }).click();
+  await expect(box.getByRole("button", { name: "Отримую свіжі ціни…" })).toBeVisible();
+  open();
+  await expect(box).toBeHidden();
+  await expect(page.getByText(/у сейфі \$1/)).toBeVisible();
 });
