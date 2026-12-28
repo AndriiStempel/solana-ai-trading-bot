@@ -48,6 +48,7 @@ export function parseAmount(text: string): number | null {
 const df = (lang: Lang, o: Intl.DateTimeFormatOptions) => new Intl.DateTimeFormat(locale(lang), { hourCycle: "h23", ...o });
 export const dateTime = (lang: Lang, t: number) => df(lang, { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }).format(t);
 export const day = (lang: Lang, t: number) => df(lang, { day: "numeric", month: "long" }).format(t);
+export const monthYear = (lang: Lang, t: number) => df(lang, { month: "long", year: "numeric", timeZone: "UTC" }).format(t).replace(/ [гр]\.$/, "");
 /** Short date of a UTC day, the same in every time zone. */
 export const utcDay = (lang: Lang, t: number) => df(lang, { day: "numeric", month: "short", timeZone: "UTC" }).format(t).replace(".", "");
 /** Date and time in UTC, for the exact ends of a test period. */

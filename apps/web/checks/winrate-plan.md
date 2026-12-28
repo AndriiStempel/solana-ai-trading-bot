@@ -39,3 +39,17 @@ market filters (none, SOL above its 20-day average, SOL above its 50-day average
 targets +2, 3, 4% or back to the 5 h or 24 h average; stops −10, −15%; longest hold 24, 72 h.
 Chosen: win rate above 65%, at least 100 trades, and above zero both before and after 1 January 2026; the best worse half wins.
 Then one run in the bot itself on 2024. It becomes the default only if there the win rate is above 65%, the total is above zero and not below the current style's.
+
+## Second round, choosing (28 December 2026)
+
+1100 variants run on 43 coins (RAYSOL dropped as a double of RAY). 473 had a win rate above 65%; 26 of those gained in both parts, most of them with too few trades.
+Chosen by the rule above: fall over 24 h of 3 deviations, only when SOL is not down over 5% in a day, sold when the price is back at its 24-hour average,
+stop −15%, longest hold 72 h. 65.1% of 109 trades, +18.5% (2025 +15.2%, 2026 +2.8%), drawdown 8.0%.
+Before building it into the bot, the same single variant is run on 2024 in the simulation. If it fails there it is not built.
+
+## Result of the second round
+
+2024 in the simulation, 28 coins, SOL +85.7%: the chosen variant traded twice, one won, +0.2%. Failed (50%, and two trades say nothing). It was not built into the bot.
+Looked at afterwards on 2024: the first round's choice won 64.1% of 248 trades and lost 27.8%; the current style won 40.8% of 218 and lost 24.8%.
+In all 1316 variants were tried. None is confirmed above 65% with a gain. The current style stays the default, but it is not shown to earn.
+All prices from January 2024 to December 2026 are now used up; only live results from 29 December are a fair test.

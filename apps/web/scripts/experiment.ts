@@ -4,12 +4,13 @@
 // The bold style came last of all, with its thresholds fixed before its first run.
 // The rebound style was tuned on these three spans and then run once on "unseen", May to November (checks/dip-plan.md).
 // The limit of 18 positions came after all three, so none of them is a fair test of it.
-import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { BOLD_LIMITS, DEFAULT_LIMITS, REBOUND_LIMITS, SIX_LIMITS, type Limits, type Strategy } from "../lib/terminal/engine";
+import { impact } from "../lib/terminal/fills";
 import { luck, quality, type Experiment, type Quality, type Day, type Outcome, type Span } from "../lib/terminal/experiment";
 import { atrPct, ema, macd, rsi } from "../lib/terminal/indicators";
 import { review } from "../lib/terminal/review";
-import { OLD_RULES, RULES, type Rules } from "../lib/terminal/rules";
+import { OLD_RULES, REBOUND, RULES, type Rules } from "../lib/terminal/rules";
 import { build, unpack, type Snapshot } from "../lib/terminal/snapshot";
 import type { Candle } from "../lib/terminal/types";
 import { BAR } from "../lib/terminal/signals";
@@ -29,22 +30,42 @@ const older = (pages: number[]) => {
 };
 const spans: Record<Span, Recording> = { november: older([4, 3]), december: older([2, 1]), week: new Recording(snap) };
 
-/** Hourly candles from before 10 November. Each becomes four quarter-hour ones along its open, extremes and close, so the hourly closes stay exact. */
+/** Each hourly candle becomes four quarter-hour ones along its open, extremes and close, so the hourly closes stay exact. */
+const quarters = (hours: Candle[]): Candle[] => hours.flatMap((h) => {
+  const path = h.c >= h.o ? [h.o, h.l, h.h, h.c] : [h.o, h.h, h.l, h.c];
+  const at = (x: number) => { const k = Math.min(2, Math.floor(x)); return path[k] + (path[k + 1] - path[k]) * (x - k); };
+  return [0, 1, 2, 3].map((i) => {
+    const seen = [at(i * 0.75), at((i + 1) * 0.75), ...[1, 2].filter((x) => x > i * 0.75 && x < (i + 1) * 0.75).map(at)];
+    return { t: h.t + i * 900_000, o: seen[0], h: Math.max(...seen), l: Math.min(...seen), c: seen[1], v: h.v / 4 };
+  });
+});
+/** Hourly candles from before 10 November. */
 function unseen() {
   const past: Record<string, Candle[]> = {};
   for (const p of tradable) {
     const hours = [4, 3, 2, 1].flatMap((page) => { const f = `data/holdout/${p.mint}.${page}.json`; return existsSync(f) ? read<Candle[]>(f) : []; });
     if (!hours.length) continue;
-    past[p.mint] = hours.flatMap((h) => {
-      const path = h.c >= h.o ? [h.o, h.l, h.h, h.c] : [h.o, h.h, h.l, h.c];
-      const at = (x: number) => { const k = Math.min(2, Math.floor(x)); return path[k] + (path[k + 1] - path[k]) * (x - k); };
-      return [0, 1, 2, 3].map((i) => {
-        const seen = [at(i * 0.75), at((i + 1) * 0.75), ...[1, 2].filter((x) => x > i * 0.75 && x < (i + 1) * 0.75).map(at)];
-        return { t: h.t + i * 900_000, o: seen[0], h: Math.max(...seen), l: Math.min(...seen), c: seen[1], v: h.v / 4 };
-      });
-    });
+    past[p.mint] = quarters(hours);
   }
   return new Recording(build(past[SOL_MINT].at(-1)!.t + 900_000, tradable, past, snap.depth, {}, 20_000));
+}
+
+/** January 2025 to 27 May 2026: hourly Binance candles (checks/winrate-plan.md). Files named x-… are Solana coins of that time
+ *  the bot does not follow today; they get the depth of the costliest coin the rebound style may buy. */
+function older2025() {
+  const cost = (p: (typeof tradable)[number]) => impact(snap.depth[p.mint], "buy", 1_000, p.liq) * 100;
+  const model = tradable.filter((p) => cost(p) <= REBOUND.maxCostPct).sort((a, b) => cost(b) - cost(a))[0];
+  const depth = { ...snap.depth };
+  const past: Record<string, Candle[]> = {};
+  const pairs = readdirSync("data/older").sort().map((f) => {
+    const name = f.slice(0, -5);
+    const p = name.startsWith("x-") ? { ...model, mint: name, sym: name.slice(2) } : tradable.find((x) => x.sym === name)!;
+    if (name.startsWith("x-")) depth[name] = snap.depth[model.mint];
+    past[p.mint] = quarters(read<Candle[]>(`data/older/${f}`));
+    return p;
+  });
+  const rec = new Recording(build(past[SOL_MINT].at(-1)!.t + 900_000, pairs, past, depth, {}, 60_000));
+  return Object.assign(rec, { start: Date.UTC(2025, 0, 1) });
 }
 
 /** From midnight UTC on the day Claude Opus 5.6 came out (anthropic.com, "Published Dec 21, 2026") to the end of the recording.
@@ -99,8 +120,10 @@ const each = <T>(f: (rec: Recording) => T) => ({ november: f(spans.november), de
 const all = (rules: Rules, limits = SIX_LIMITS) => each((rec) => run(rec, rules, limits));
 const sideways = { ...SIX_LIMITS, sideways: true };
 const later = unseen();
+const long = older2025();
+const near = () => { const was = { ...REBOUND }; Object.assign(REBOUND, { take: 0.03 }); const o = run(long, { ...RULES, near: true, swap: undefined }, REBOUND_LIMITS); Object.assign(REBOUND, was); return o; };
 const out: Experiment = {
-  days: daily(),
+  days: daily(), long: { rebound: run(long, RULES, REBOUND_LIMITS), careful: run(long, RULES, DEFAULT_LIMITS).ret, bold: run(long, RULES, BOLD_LIMITS).ret, near: near() },
   made: Date.now(), pairs: spans.november.tracks.size, before: all(OLD_RULES), after: all(RULES, DEFAULT_LIMITS), bold: all(RULES, BOLD_LIMITS), rebound: all(RULES, REBOUND_LIMITS), unseen: run(later, RULES, REBOUND_LIMITS), kept: run(later, { ...RULES, swap: undefined }, REBOUND_LIMITS).ret, unguarded: all(UNGUARDED, DEFAULT_LIMITS), six: all(UNGUARDED), sideways: all(UNGUARDED, sideways),
   single: Object.fromEntries(names.map((n) => [n, each((rec) => run(rec, { ...OLD_RULES, [n]: true }, sideways).ret)])) as Experiment["single"],
 };
@@ -119,6 +142,7 @@ for (const k of ["november", "december", "week"] as const) for (const w of ["bef
   console.log(k, w, pct(r.ret), "SOL", pct(r.hold), "drawdown", pct(r.drawdown), `${r.wins}/${r.trades}`, "costs", r.costs.toFixed(0), JSON.stringify(r.strategies), "luck", r.luck.join(), new Date(r.from).toISOString(), new Date(r.to).toISOString());
 }
 { const r = out.unseen; console.log("unseen rebound", "without swaps", pct(out.kept), "months", r.months.join("/"), "avg", pct(r.avgWin), pct(r.avgLoss), pct(r.ret), "SOL", pct(r.hold), "drawdown", pct(r.drawdown), `${r.wins}/${r.trades}`, "costs", r.costs.toFixed(0), "luck", r.luck.join(), new Date(r.from).toISOString(), new Date(r.to).toISOString()); }
+console.log("long", pct(out.long.rebound.ret), "SOL", pct(out.long.rebound.hold), "careful", pct(out.long.careful), "bold", pct(out.long.bold), "near", pct(out.long.near.ret), out.long.near.wins, out.long.near.trades, out.long.rebound.wins, out.long.rebound.trades);
 for (const d of out.days) console.log("day", new Date(d.t).toISOString().slice(0, 10), d.pnl.toFixed(2), "SOL", d.hold.toFixed(2), d.value.toFixed(2), d.trades);
 for (const n of names) console.log("only", n, pct(out.single[n].november), pct(out.single[n].december), pct(out.single[n].week));
 console.log(out.pairs, "pairs");

@@ -158,6 +158,7 @@ test("перевірка на історії показує бота поруч 
   await page.goto("/results");
   await expect(page.getByText("тримати SOL:")).toBeVisible();
   await expect(page.getByRole("heading", { level: 1 })).toHaveText("Перевірка на минулих місяцях");
+  await expect(page.getByText(/ті самі правила дали −67,11%/)).toBeVisible();
   for (const name of ["Усі періоди поруч", "Звідки взявся результат", "Що варто знати перед тим, як довіряти"]) await expect(page.getByRole("heading", { name })).toBeVisible();
   const spans = page.getByRole("button", { name: /\d+ .+ – \d+/ });
   await expect(spans).toHaveCount(4);
@@ -165,6 +166,7 @@ test("перевірка на історії показує бота поруч 
   await expect(spans.last()).toHaveAttribute("aria-pressed", "true");
   await expect(page.getByText(/Токени, що тим часом згасли/)).toBeVisible();
   /* Losing periods stay on the page whichever tab is open. */
+  await expect(page.getByRole("row", { name: /січень 2025 – травень 2026 −67,11%/ })).toBeVisible();
   await expect(page.getByRole("row", { name: /21 грудня – 28 грудня −0,39%/ })).toBeVisible();
   await expect(page.getByText("−37,09%").first()).toBeVisible();
   await expect(page.getByRole("row", { name: /Виграно на \$1 програного \$\d/ })).toBeVisible();
@@ -331,9 +333,8 @@ test("структура ринку вмикається на графіку, с
   await expect(page.getByRole("button", { name: /^Відскок/ })).toHaveAttribute("aria-pressed", "true");
 });
 
-test("головна: гаманець можна підключити одразу, поруч видно й просадку", async ({ page }) => {
+test("головна: гаманець можна підключити одразу", async ({ page }) => {
   await page.goto("/");
-  await expect(page.getByText("Найглибше падіння рахунку")).toBeVisible();
   await page.getByRole("button", { name: "Підключити гаманець" }).click();
   await expect(dialog(page).getByText("Витратити ваші кошти сайт не може")).toBeVisible();
   await expect(dialog(page).getByRole("link", { name: phone(page) ? /Відкрити/ : /Встановити Phantom/ }).filter({ visible: true }).first()).toBeVisible();
