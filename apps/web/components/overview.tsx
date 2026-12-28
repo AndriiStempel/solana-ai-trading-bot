@@ -219,6 +219,7 @@ export function Overview() {
               ))}
             </ul>
           ) : <div className="rounded-xl bg-panel p-4">{none}</div>}
+          <p className="mb-0 mt-1 flex flex-wrap items-center gap-x-1.5 px-1 text-mute">{t("Один рахунок нічого не доводить.", "One account proves nothing.")} <Link href="/results" className="flex min-h-10 items-center font-semibold text-violet no-underline hover:text-ink">{t("Перевірка на минулих тижнях", "Test on past weeks")}</Link></p>
         </section>
       </div>
 

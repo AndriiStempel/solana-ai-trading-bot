@@ -14,6 +14,12 @@ async function emptyAccount(page: Page) {
   await page.getByRole("button", { name: "Порожній рахунок" }).click();
   await page.goto("/account");
 }
+/** The default account starts with no trades. This one has traded the whole recorded week. */
+async function wholeWeek(page: Page) {
+  await page.goto("/settings");
+  await page.getByRole("button", { name: "Показати весь тиждень" }).click();
+  await expect(page.getByText("Показано торгівлю за весь тиждень запису.")).toBeVisible();
+}
 async function money(page: Page, name: "Поповнити" | "Вивести", value: string) {
   await page.getByRole("main").getByRole("button", { name }).click();
   await dialog(page).getByLabel("Сума").fill(value);
@@ -83,6 +89,7 @@ test("завелику суму не можна надіслати", async ({ pa
 });
 
 test("«Стоп» видно на кожній сторінці, він зупиняє бота і закриває все", async ({ page }) => {
+  await wholeWeek(page);
   for (const path of PAGES.slice(1)) {
     await page.goto(path);
     await expect(page.getByRole("button", { name: "Стоп", exact: true })).toBeInViewport();
@@ -101,6 +108,7 @@ test("«Стоп» видно на кожній сторінці, він зуп�
 });
 
 test("вивести все працює, поки бот торгує", async ({ page }) => {
+  await wholeWeek(page);
   await page.goto("/account");
   await page.getByRole("main").getByRole("button", { name: "Вивести" }).click();
   await dialog(page).getByRole("button", { name: "Усе", exact: true }).first().click();
@@ -130,6 +138,7 @@ test("ліміти перевіряються і зберігаються", asyn
 });
 
 test("перевірка на історії показує бота поруч з утриманням SOL", async ({ page }) => {
+  await wholeWeek(page);
   await page.goto("/results");
   await expect(page.getByText("Просто тримати SOL")).toBeVisible();
   await expect(page.getByRole("heading", { level: 1 })).toContainText(/Бот (випередив|відстав від) утримання SOL/);
@@ -181,6 +190,9 @@ test("гаманець: підключення, баланс, відключен
   await expect(dialog(page).getByText("67,8")).toBeVisible();
   await dialog(page).getByRole("button", { name: "Відключити" }).click();
   await expect(dialog(page).getByRole("button", { name: "Phantom" })).toBeVisible();
+  await dialog(page).getByText("Журнал запитів до гаманця: 2").click();
+  await expect(dialog(page).getByRole("listitem").filter({ hasText: "запит адреси" })).toContainText("дозволено");
+  await expect(dialog(page).getByRole("listitem").filter({ hasText: "відключення" })).toBeVisible();
   expect(await page.evaluate(() => (window as unknown as { calls: string[] }).calls)).toEqual(["connect", "disconnect"]);
 });
 
@@ -194,6 +206,7 @@ test("пари стоять від найвищої оцінки до найни
 });
 
 test("сейф показує стрес-тест, а журнал аргумент проти угоди", async ({ page }) => {
+  await wholeWeek(page);
   await page.goto("/account");
   await expect(page.getByRole("heading", { name: /впадуть на 20%/ })).toBeVisible();
   await page.goto("/history");
@@ -203,7 +216,17 @@ test("сейф показує стрес-тест, а журнал аргуме�
   await expect(page.getByText(/збиток до/).first()).toBeVisible();
 });
 
+test("новий рахунок починає з нуля, без угод у минулому", async ({ page }) => {
+  await page.goto("/overview");
+  await page.getByRole("button", { name: "Пауза запису" }).click();
+  await expect(page.getByRole("region", { name: "Закриті угоди" }).getByRole("listitem")).toHaveCount(0);
+  await expect(page.getByTestId("profit")).toHaveText("$0,00");
+  await page.getByRole("link", { name: "Перевірка на минулих тижнях" }).click();
+  await expect(page.getByText("Просто тримати SOL")).toBeVisible();
+});
+
 test("огляд: період змінює прибуток, угода веде на графік, гаманець під рукою", async ({ page }) => {
+  await wholeWeek(page);
   await page.goto("/overview");
   await page.getByRole("button", { name: "Пауза запису" }).click();
   const profit = page.getByTestId("profit");

@@ -20,11 +20,38 @@ export const onWallets = (fn: () => void) => {
   return () => off.forEach((f) => f());
 };
 
-export async function connect(w: Wallet, silent = false): Promise<string | null> {
-  const { accounts } = await feature<ConnectFeature>(w, "standard:connect")!.connect(silent ? { silent } : undefined);
-  return accounts[0]?.address ?? null;
+/** Every request this site makes to a wallet, kept only in this browser. */
+export type Asked = { t: number; wallet: string; kind: "connect" | "reconnect" | "disconnect"; ok: boolean };
+const LOG = "tradbot-wallet-log-v1";
+export function walletLog(): Asked[] {
+  try {
+    const v = JSON.parse(localStorage.getItem(LOG) ?? "[]");
+    return Array.isArray(v) ? v : [];
+  } catch {
+    return [];
+  }
 }
-export const disconnect = (w: Wallet) => feature<DisconnectFeature>(w, "standard:disconnect")?.disconnect() ?? Promise.resolve();
+async function logged<R>(w: Wallet, kind: Asked["kind"], run: () => Promise<R>, ok: (r: R) => boolean = () => true): Promise<R> {
+  const note = (good: boolean) => {
+    try {
+      localStorage.setItem(LOG, JSON.stringify([{ t: Date.now(), wallet: w.name.slice(0, 40), kind, ok: good }, ...walletLog()].slice(0, 30)));
+    } catch {
+      /* Storage is off: the request still works, only the log is lost. */
+    }
+  };
+  try {
+    const r = await run();
+    note(ok(r));
+    return r;
+  } catch (e) {
+    note(false);
+    throw e;
+  }
+}
+
+export const connect = (w: Wallet, silent = false): Promise<string | null> =>
+  logged(w, silent ? "reconnect" : "connect", async () => (await feature<ConnectFeature>(w, "standard:connect")!.connect(silent ? { silent } : undefined)).accounts[0]?.address ?? null, (a) => !!a);
+export const disconnect = (w: Wallet) => logged(w, "disconnect", async () => feature<DisconnectFeature>(w, "standard:disconnect")?.disconnect());
 export const onAccount = (w: Wallet, fn: (address: string | null) => void) => feature<EventsFeature>(w, "standard:events")?.on("change", (p) => p.accounts && fn(p.accounts[0]?.address ?? null)) ?? (() => {});
 
 export type Balance = { SOL: number; USDC: number };

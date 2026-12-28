@@ -8,7 +8,7 @@ import type { Candle } from "../terminal/types";
 import { Recording, type Phase } from "../terminal/world";
 import { TF_MS, type Backend, type Tf, type View } from "./backend";
 
-const KEY = "tradbot-replay-v4";
+const KEY = "tradbot-replay-v5";
 const TICK = 500;
 export const SPEEDS = [15, 60, 300] as const;
 
@@ -64,12 +64,16 @@ export class ReplayBackend implements Backend {
     }
   }
 
-  /** The account as the bot itself would have left it: rules trading the recording up to its last day. */
-  private seed() {
+  /**
+   * A new account opens a day before the recording ends, with no trades behind it. The day is fixed and does not depend on results.
+   * With `week` the bot has already traded the whole recording up to that day.
+   */
+  private seed(week = false) {
     const { rec } = this;
     this.now = rec.end - 24 * 4 * BAR;
-    const s = engine.deposit(engine.emptyState(), "USDC", 8_000, rec.market(rec.start));
-    this.state = rec.advance({ ...s, running: true }, rec.start, this.now);
+    const from = week ? rec.start : this.now;
+    const s = engine.mark({ ...engine.deposit(engine.emptyState(), "USDC", 8_000, rec.market(from)), running: true }, rec.market(from));
+    this.state = week ? rec.advance(s, from, this.now) : s;
   }
 
   private phase(): Phase {
@@ -107,8 +111,8 @@ export class ReplayBackend implements Backend {
     Object.assign(this, change);
     this.changed();
   }
-  restart() {
-    this.seed();
+  restart(week = false) {
+    this.seed(week);
     this.playing = true;
     this.save();
     this.changed();

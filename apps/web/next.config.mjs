@@ -1,3 +1,6 @@
+/* Scripts, requests and frames only from this site. Next.js puts its start-up script inline, so inline scripts stay allowed. */
+const CSP = ["default-src 'self'", `script-src 'self' 'unsafe-inline'${process.env.NODE_ENV === "development" ? " 'unsafe-eval'" : ""}`, "style-src 'self' 'unsafe-inline'", "img-src 'self' data: blob:", "font-src 'self' data:", "connect-src 'self'", "object-src 'none'", "base-uri 'none'", "form-action 'self'", "frame-ancestors 'none'"].join("; ");
+
 /** @type {import('next').NextConfig} */
 export default {
   reactStrictMode: true,
@@ -5,6 +8,6 @@ export default {
   devIndicators: false,
   outputFileTracingExcludes: { "*": ["data/**"] },
   async headers() {
-    return [{ source: "/:path*", headers: [{ key: "X-Frame-Options", value: "DENY" }, { key: "X-Content-Type-Options", value: "nosniff" }, { key: "Referrer-Policy", value: "strict-origin-when-cross-origin" }] }];
+    return [{ source: "/:path*", headers: [{ key: "Content-Security-Policy", value: CSP }, { key: "X-Frame-Options", value: "DENY" }, { key: "X-Content-Type-Options", value: "nosniff" }, { key: "Referrer-Policy", value: "strict-origin-when-cross-origin" }] }];
   },
 };

@@ -2,12 +2,12 @@
 
 import { Check, ExternalLink } from "lucide-react";
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { num, parseAmount, short, usd } from "@/lib/format";
+import { dateTime, num, parseAmount, short, usd } from "@/lib/format";
 import { equity, type Market } from "@/lib/terminal/engine";
 import { impact } from "@/lib/terminal/fills";
 import type { Action } from "@/lib/terminal/actions";
 import type { View } from "@/lib/client/backend";
-import { onWallets, phantomLink, solanaWallets } from "@/lib/client/wallet";
+import { onWallets, phantomLink, solanaWallets, walletLog } from "@/lib/client/wallet";
 import { SOL_MINT } from "@/lib/terminal/world";
 import { useStore } from "./providers";
 import { Button, buttonClass, cx, Modal, Rows, Tabs } from "./ui";
@@ -126,6 +126,21 @@ function MoneyFlow({ kind, view }: { kind: "deposit" | "withdraw"; view: View })
   );
 }
 
+/** What this site has asked the wallet for. Only the address is ever requested, so there are no other kinds. */
+function WalletLog() {
+  const { t, lang } = useStore();
+  const log = walletLog();
+  if (!log.length) return null;
+  const what = { connect: t("запит адреси", "address request"), reconnect: t("повторне підключення без вікна", "reconnect without a window"), disconnect: t("відключення", "disconnect") };
+  return (
+    <details className="mt-4 border-t border-line pt-2">
+      <summary className="flex min-h-10 items-center font-semibold text-soft">{t(`Журнал запитів до гаманця: ${log.length}`, `Wallet request log: ${log.length}`)}</summary>
+      <ul className="num thin-bar m-0 max-h-48 list-none divide-y divide-line overflow-y-auto p-0 text-[15px]">{log.map((x, i) => <li key={i} className="flex justify-between gap-3 py-1.5"><span><span className="text-mute">{dateTime(lang, x.t)}</span> {x.wallet}: {what[x.kind]}</span><span className={x.ok ? "text-gain" : "text-loss"}>{x.ok ? t("дозволено", "allowed") : t("відхилено", "declined")}</span></li>)}</ul>
+      <p className="mb-0 text-sm text-mute">{t("Журнал зберігається лише у вашому браузері. Запитів на підпис сайт не надсилає.", "The log stays in your browser. The site sends no signature requests.")}</p>
+    </details>
+  );
+}
+
 function WalletBody() {
   const { t, lang, linked, link, unlink, refreshBalance, framed } = useStore();
   const [, again] = useState(0);
@@ -142,6 +157,7 @@ function WalletBody() {
         <p className="text-soft">{t("Справжній баланс у mainnet, лише перегляд. Бот до цих коштів не має доступу, а сайт не просить підписів.", "The real mainnet balance, view only. The bot cannot reach these funds and the site asks for no signatures.")}</p>
         <a className="flex min-h-10 items-center gap-2 text-violet" href={`https://solscan.io/account/${address}`} target="_blank" rel="noreferrer">{t("Відкрити в Solscan", "Open in Solscan")}<ExternalLink size={16} aria-hidden /></a>
         <div className="mt-3 grid grid-cols-2 gap-3"><Button look="quiet" onClick={refreshBalance}>{t("Оновити баланс", "Refresh balance")}</Button><Button look="danger" onClick={unlink}>{t("Відключити", "Disconnect")}</Button></div>
+        <WalletLog />
       </>
     );
   }
@@ -152,6 +168,7 @@ function WalletBody() {
       {found.map((w) => <button key={w.name} type="button" disabled={!!busy} onClick={() => { setBusy(w.name); setError(false); link(w).catch(() => setError(true)).finally(() => setBusy("")); }} className="mb-2 flex min-h-14 w-full items-center gap-3 rounded-md border border-line px-4 font-semibold hover:bg-raised"><img src={w.icon} alt="" width="28" height="28" className="rounded" />{busy === w.name ? t("Підтвердьте в гаманці…", "Confirm in the wallet…") : w.name}</button>)}
       {!found.length && <><p>{t("Гаманця Solana в цьому браузері не знайдено.", "No Solana wallet was found in this browser.")}</p><a className={buttonClass("primary", "w-full no-underline sm:hidden")} href={phantomLink()}>{t("Відкрити в Phantom", "Open in Phantom")}</a><a className={buttonClass("primary", "hidden w-full no-underline sm:inline-flex")} href="https://phantom.com/download" target="_blank" rel="noreferrer">{t("Встановити Phantom", "Install Phantom")}</a></>}
       {error && <p className="mb-0 text-loss">{t("Підключення скасовано в гаманці.", "The connection was cancelled in the wallet.")}</p>}
+      <WalletLog />
     </>
   );
 }
