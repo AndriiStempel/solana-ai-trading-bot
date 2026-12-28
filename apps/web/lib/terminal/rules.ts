@@ -19,6 +19,8 @@ export type Rules = {
   cut?: { hours: number; loss: number };
   /** Gives the place of the worst rebound trade, if it is at least `loss` down after `hours`, to a new signal that finds no room. */
   swap?: { hours: number; loss: number };
+  /** Lets a rebound trade aim closer than its stop. Only for the win rate study in checks/winrate-plan.md. */
+  near?: boolean;
 };
 export const RULES: Rules = { sizing: true, edge: true, regime: true, groups: true, pace: true, guards: true, swap: { hours: 3, loss: 0.04 } };
 export const OLD_RULES: Rules = { sizing: false, edge: false, regime: false, groups: false, pace: false, guards: false };

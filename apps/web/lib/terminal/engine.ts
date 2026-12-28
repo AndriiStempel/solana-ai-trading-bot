@@ -318,7 +318,7 @@ export function check(s: State, p: Proposal, m: Market, rules: Rules = RULES): C
     { id: "token", ok: !!q && q.block === null },
     { id: "liquidity", ok: !!q && q.liq >= s.limits.minLiquidityUsd },
     { id: "stop", ok: risk >= 0.005 && risk <= 0.15 },
-    { id: "reward", ok: reward / risk >= MIN_REWARD_RISK },
+    { id: "reward", ok: (!!rules.near && p.strategy === "rebound" && reward > 0) || reward / risk >= MIN_REWARD_RISK },
     { id: "slippage", ok: slip * 100 <= s.limits.maxSlippagePct },
     { id: "size", ok: p.sizeUsd > 0 && p.sizeUsd <= s.limits.maxTradeUsd },
     { id: "cash", ok: !!s.vault && p.sizeUsd + NETWORK_FEE_USD <= s.vault.USDC },
