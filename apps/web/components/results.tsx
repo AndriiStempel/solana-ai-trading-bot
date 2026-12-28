@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { day, num, signedPct, signedUsd, time, utcDay } from "@/lib/format";
+import { day, num, signedPct, signedUsd, utcDay, utcTime } from "@/lib/format";
 import { ownDays, type Experiment, type Outcome, type Span } from "@/lib/terminal/experiment";
 import { verdictText } from "@/lib/terminal/text";
 import type { Verdict } from "@/lib/terminal/review";
@@ -73,11 +73,12 @@ export function Results() {
           <dl className="num m-0 flex gap-8">{([[t("Разом", "Total", "Итого"), last.value / 10_000 - 1], [t("Тримати SOL", "Hold SOL", "Держать SOL"), held]] as const).map(([k, v]) => <div key={k}><dt className="text-[15px] text-soft">{k}</dt><dd className={cx("display m-0 text-2xl", tone(v))}>{signedPct(lang, v)}</dd></div>)}</dl>
         </div>
         <Days days={test} label={t("Дні перевірки", "Days of the test", "Дни проверки")} />
-        <p className="mb-0 mt-4 max-w-[95ch] text-[15px] text-mute">{t(`Угоди вирішують правила бота, а не Opus 5.6. Дні рахуємо за UTC, останній до ${time(lang, last.to)} за вашим часом. Правила частково підбирали на цих днях. Вкладка «${dates(x.after.week)}» нижче починається пізніше й без попередньої історії цін, тому її цифра інша.`, `The bot's rules made these trades, not Opus 5.6. Days follow UTC; the last one ends at ${time(lang, last.to)} your time. The rules were partly tuned on these days. The ${dates(x.after.week)} tab below starts later and without earlier price history, so its figure differs.`, `Сделки выбирали правила бота, а не Opus 5.6. Дни считаем по UTC, последний до ${time(lang, last.to)} по вашему времени. Правила частично подбирали на этих днях. Вкладка «${dates(x.after.week)}» ниже начинается позже и без предыдущей истории цен, поэтому её цифра другая.`)}</p>
+        <p className="mb-0 mt-4 max-w-[95ch] text-[15px] text-mute">{t(`Угоди вирішують правила бота, а не Opus 5.6. Період: ${utcTime(lang, x.days[0].t)} – ${utcTime(lang, last.to)} UTC, дні за UTC. Правила частково підбирали на цих днях. Вкладка «${dates(x.after.week)}» нижче починається ${utcTime(lang, x.after.week.from)} UTC і без цін за попередні дні. Тому в ній немає угод 23 грудня, а SOL рахується від іншої ціни.`, `The bot's rules made these trades, not Opus 5.6. Period: ${utcTime(lang, x.days[0].t)} – ${utcTime(lang, last.to)} UTC, days follow UTC. The rules were partly tuned on these days. The ${dates(x.after.week)} tab below starts ${utcTime(lang, x.after.week.from)} UTC without prices from the days before. So it misses the trades of December 23, and SOL is counted from a different price.`, `Сделки выбирали правила бота, а не Opus 5.6. Период: ${utcTime(lang, x.days[0].t)} – ${utcTime(lang, last.to)} UTC, дни по UTC. Правила частично подбирали на этих днях. Вкладка «${dates(x.after.week)}» ниже начинается ${utcTime(lang, x.after.week.from)} UTC и без цен за предыдущие дни. Поэтому в ней нет сделок 23 декабря, а SOL считается от другой цены.`)}</p>
         {own.length > 0 && <div className="mt-6 border-t border-line pt-5"><h3 className="m-0 mb-4 text-base"><span className="text-gain">{t("Наживо.", "Live.", "Вживую.")}</span> {t("Ваш віртуальний рахунок", "Your own virtual account", "Ваш виртуальный счёт")}</h3><Days days={own} label={t("Дні вашого рахунку", "Days of your account", "Дни вашего счёта")} /></div>}
       </section>
       <Tabs className="border-b border-line" label={t("Період", "Period", "Период")} value={span} onChange={setSpan} items={[["unseen" as const, dates(x.unseen)], ...SPANS.map((k) => [k, dates(x.after[k])] as [Span, string])]} />
-      <div className="my-6 grid grid-cols-2 gap-3 lg:grid-cols-[1.4fr_1fr_1fr_1fr]">
+      <p className="num mb-0 mt-4 text-[15px] text-mute">{`${t("Точний період:", "Exact period:", "Точный период:")} ${utcTime(lang, main.from)} – ${utcTime(lang, main.to)} UTC`}</p>
+      <div className="mb-6 mt-3 grid grid-cols-2 gap-3 lg:grid-cols-[1.4fr_1fr_1fr_1fr]">
         {([
           [t("Результат бота", "Bot's result", "Результат бота"), pct(main.ret), <>{t("тримати SOL:", "holding SOL:", "держать SOL:")} <b className={tone(main.hold)}>{signedPct(lang, main.hold)}</b></>],
           [t("Угод із прибутком", "Winning trades", "Сделок в плюс"), `${Math.round((main.wins / main.trades) * 100)}%`, `${main.wins} ${t("з", "of", "из")} ${main.trades}`],

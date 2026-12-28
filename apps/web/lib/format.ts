@@ -50,6 +50,8 @@ export const dateTime = (lang: Lang, t: number) => df(lang, { day: "numeric", mo
 export const day = (lang: Lang, t: number) => df(lang, { day: "numeric", month: "long" }).format(t);
 /** Short date of a UTC day, the same in every time zone. */
 export const utcDay = (lang: Lang, t: number) => df(lang, { day: "numeric", month: "short", timeZone: "UTC" }).format(t).replace(".", "");
+/** Date and time in UTC, for the exact ends of a test period. */
+export const utcTime = (lang: Lang, t: number) => df(lang, { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit", timeZone: "UTC" }).format(t);
 export const time = (lang: Lang, t: number, seconds = false) => df(lang, { hour: "2-digit", minute: "2-digit", second: seconds ? "2-digit" : undefined }).format(t);
 export const short = (address: string) => `${address.slice(0, 4)}…${address.slice(-4)}`;
 /** Labels for the two ends of a time axis: hours when both fall on one day, dates otherwise. */
