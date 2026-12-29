@@ -133,3 +133,30 @@ describe("actions from the interface", () => {
     expect(() => apply(funded(), { type: "transfer" } as never, m)).toThrow();
   });
 });
+
+describe("shorts (mirror rule, off by default)", () => {
+  const short = (over: Partial<e.Proposal> = {}): e.Proposal => ({ mint: "AAA", action: "short", side: "short", strategy: "rebound", entry: 100, stop: 110, take: 70, sizeUsd: 500, confidence: 0.8, codes: [], against: ["ordinary"], ...over });
+  const openShort = (price = 100) => e.runCycle({ ...funded(), limits: e.REBOUND_LIMITS }, 1, "rules", [short()], market({ AAA: { price } }));
+
+  test("opens a short at the bid and profits as the price falls", () => {
+    const s = openShort();
+    const [p] = s.positions;
+    expect(p.side).toBe("short");
+    expect(e.isShort(p)).toBe(true);
+    expect(p.entry).toBeCloseTo(99.9); // sold at the bid to open
+    // worth more when the price falls than when it rises
+    expect(e.equity(s, market({ AAA: { price: 90 } }))).toBeGreaterThan(e.equity(s, market({ AAA: { price: 110 } })));
+    expect(e.closePosition(s, p.id, market({ AAA: { price: 90 } }), "take").closed[0].pnl).toBeGreaterThan(0);
+    expect(e.closePosition(s, p.id, market({ AAA: { price: 110 } }), "stop").closed[0].pnl).toBeLessThan(0);
+  });
+
+  test("a short's stop is above entry and its target below", () => {
+    const [p] = openShort().positions;
+    expect(p.stop).toBeGreaterThan(p.entry);
+    expect(p.take).toBeLessThan(p.entry);
+  });
+
+  test("a normal buy is still a long, never a short", () => {
+    expect(e.isShort(open().positions[0])).toBe(false);
+  });
+});

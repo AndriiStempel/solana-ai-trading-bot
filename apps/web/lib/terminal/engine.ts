@@ -1,5 +1,5 @@
 import { NETWORK_FEE_USD } from "./fills";
-import { DRAWDOWN, LOSER, MIN_EDGE, RULES, type Rules } from "./rules";
+import { DRAWDOWN, LOSER, MIN_EDGE, RULES, SHORT_BORROW_PER_HOUR, type Rules } from "./rules";
 import type { Features, ReasonCode, Regime } from "./signals";
 import type { Block, Candle, Kind } from "./types";
 
@@ -68,7 +68,9 @@ export type RiskCode = "falling" | "late" | "quiet" | "ceiling" | "costly" | "sh
 
 export type Proposal = {
   mint: string;
-  action: "buy" | "sell" | "hold";
+  action: "buy" | "sell" | "hold" | "short";
+  /** "short" opens a short; absent or "long" is the normal spot buy. */
+  side?: "long" | "short";
   strategy: Strategy;
   entry: number;
   stop: number;
@@ -87,7 +89,11 @@ export type Check = { id: CheckId; ok: boolean };
 export type Author = "rules" | "claude" | "grok";
 export type Decision = Omit<Proposal, "mint"> & { id: string; t: number; mint: string; sym: string; by: Author; score: number; rsi: number; checks: Check[]; /** Loss at the stop, costs included. */ worstUsd: number; outcome: "opened" | "closed" | "hold" | "blocked" };
 export type ExitReason = "stop" | "take" | "trail" | "time" | "cut" | "swap" | "signal" | "liquidity" | "ai" | "manual" | "withdraw";
-export type Position = { id: string; mint: string; sym: string; units: number; cost: number; entry: number; stop: number; take: number; risk: number; peak: number; openedAt: number; entryLiq: number; by: Author; strategy: Strategy; kind: Kind; /** Price on screen when the trade was decided; entry is what the fill cost. */ quoted: number; sol: number };
+export type Position = { id: string; mint: string; sym: string; units: number; cost: number; entry: number; stop: number; take: number; risk: number; peak: number; openedAt: number; entryLiq: number; by: Author; strategy: Strategy; kind: Kind; /** Price on screen when the trade was decided; entry is what the fill cost. */ quoted: number; sol: number; /** A short profits when the price falls; absent means a normal long. The live bot never opens shorts. */ side?: "long" | "short" };
+/** A short profits as the price falls, so its stop sits above entry, its target below, and it pays to borrow the coin. */
+export const isShort = (p: { side?: "long" | "short" }) => p.side === "short";
+/** What an open position is worth now: units × price for a long; margin plus the fall since entry for a short. */
+const positionValue = (p: Position, price: number) => (isShort(p) ? p.cost + p.units * (p.entry - price) : p.units * price);
 export type Closed = Position & { exit: number; proceeds: number; pnl: number; closedAt: number; reason: ExitReason; exitQuoted: number; solExit: number; /** Highest price in the hours after the exit. */ highAfter: number };
 export type Move = { id: string; t: number; kind: "deposit" | "withdraw"; sym: string; amount: number; usd: number };
 export type Point = { t: number; value: number; net: number };
@@ -150,7 +156,7 @@ const cap = <T>(xs: T[], n: number) => (xs.length > n ? xs.slice(0, n) : xs);
 
 export function equity(s: State, m: Market): number {
   if (!s.vault) return 0;
-  return s.vault.USDC + s.vault.SOL * m.solPrice + s.positions.reduce((a, p) => a + p.units * (m.quote(p.mint)?.price ?? p.entry), 0);
+  return s.vault.USDC + s.vault.SOL * m.solPrice + s.positions.reduce((a, p) => a + positionValue(p, m.quote(p.mint)?.price ?? p.entry), 0);
 }
 
 /** Every point of the last two days, then one an hour. The first point stays, as it marks the start. */
@@ -216,8 +222,17 @@ export function closePosition(s: State, id: string, m: Market, reason: ExitReaso
   /* Nobody knows what the coin is worth now, so there is no honest price to sell at. */
   if (!q) return s;
   const { price } = q;
-  const fill = price * (1 - Math.min(0.95, q.impact("sell", p.units * price)));
-  const proceeds = Math.max(0, p.units * fill - NETWORK_FEE_USD);
+  let fill: number, proceeds: number;
+  if (isShort(p)) {
+    /* Cover: buy the coin back at the ask, pay the borrow for the hours held. */
+    fill = price * (1 + Math.min(0.95, q.impact("buy", p.units * price)));
+    const hours = Math.max(0, (m.now - p.openedAt) / 3_600_000);
+    const borrow = p.units * p.entry * SHORT_BORROW_PER_HOUR * hours;
+    proceeds = Math.max(0, p.cost + p.units * (p.entry - fill) - NETWORK_FEE_USD - borrow);
+  } else {
+    fill = price * (1 - Math.min(0.95, q.impact("sell", p.units * price)));
+    proceeds = Math.max(0, p.units * fill - NETWORK_FEE_USD);
+  }
   const done: Closed = { ...p, exit: fill, proceeds, pnl: proceeds - p.cost, closedAt: m.now, reason, exitQuoted: price, solExit: m.solPrice, highAfter: price };
   const closed = cap([done, ...s.closed], 1000);
   const streak = closed.findIndex((c) => c.pnl > 0);
@@ -245,14 +260,15 @@ function watchClosed(s: State, m: Market): State {
 }
 
 /** Money lost if every stop fired now at its price. A stop above the entry risks nothing. */
-export const openRisk = (s: State) => s.positions.reduce((a, p) => a + Math.max(0, p.cost - p.units * p.stop), 0);
+export const openRisk = (s: State) => s.positions.reduce((a, p) => a + Math.max(0, isShort(p) ? p.units * (p.stop - p.entry) : p.cost - p.units * p.stop), 0);
 
 /** Cost of buying and selling again, as a share of the trade. */
 const roundTrip = (q: Quote, usd: number) => q.impact("buy", usd) + q.impact("sell", usd) + (2 * NETWORK_FEE_USD) / Math.max(usd, 1);
 
 /** Loss at the stop, with the costs of both trades. */
 function worst(p: Proposal, q: Quote): number {
-  return p.sizeUsd * (Math.max(0, 1 - p.stop / q.price) + roundTrip(q, p.sizeUsd));
+  const move = isShort(p) ? Math.max(0, p.stop / q.price - 1) : Math.max(0, 1 - p.stop / q.price);
+  return p.sizeUsd * (move + roundTrip(q, p.sizeUsd));
 }
 
 /** The largest trade whose loss at the stop stays inside the allowed share of the account. */
@@ -265,7 +281,7 @@ function sized(s: State, p: Proposal, q: Quote, value: number): number {
 }
 
 /** The trade has had its time and is still this far under water. */
-const failing = (p: Position, price: number, now: number, r: { hours: number; loss: number }) => p.strategy === "rebound" && now - p.openedAt >= r.hours * HOUR && price <= p.entry * (1 - r.loss);
+const failing = (p: Position, price: number, now: number, r: { hours: number; loss: number }) => p.strategy === "rebound" && now - p.openedAt >= r.hours * HOUR && (isShort(p) ? price >= p.entry * (1 + r.loss) : price <= p.entry * (1 - r.loss));
 
 /** Exits. Plain code on every price update; the model has no say in whether a stop fires. */
 export function manage(s0: State, m: Market, rules: Rules = RULES): State {
@@ -273,13 +289,18 @@ export function manage(s0: State, m: Market, rules: Rules = RULES): State {
   for (const p of s0.positions) {
     const q = m.quote(p.mint);
     if (!q || m.now - q.at > STALE_MS) continue;
-    const peak = Math.max(p.peak, q.price);
-    /* Once the trade is one risk unit ahead, the stop follows the peak at that distance. */
-    const trailing = p.strategy !== "rebound" && peak >= p.entry + p.risk;
-    const stop = trailing ? Math.max(p.stop, peak - p.risk) : p.stop;
+    const sh = isShort(p);
+    /* `peak` holds the best price seen so far: the highest for a long, the lowest for a short. */
+    const peak = sh ? Math.min(p.peak, q.price) : Math.max(p.peak, q.price);
+    /* Once the trade is one risk unit ahead, the stop follows that best price at the risk distance. */
+    const trailing = p.strategy !== "rebound" && (sh ? peak <= p.entry - p.risk : peak >= p.entry + p.risk);
+    const stop = trailing ? (sh ? Math.min(p.stop, peak + p.risk) : Math.max(p.stop, peak - p.risk)) : p.stop;
+    const hitStop = sh ? q.price >= stop : q.price <= stop;
+    const movedStop = sh ? stop < p.stop || p.stop < p.entry + p.risk - 1e-12 : stop > p.stop || p.stop > p.entry - p.risk + 1e-12;
+    const hitTake = sh ? q.price <= p.take : q.price >= p.take;
     const reason: ExitReason | null =
-      q.price <= stop ? (stop > p.stop || p.stop > p.entry - p.risk + 1e-12 ? "trail" : "stop")
-      : q.price >= p.take ? "take"
+      hitStop ? (movedStop ? "trail" : "stop")
+      : hitTake ? "take"
       : q.liq < p.entryLiq * 0.6 ? "liquidity"
       : rules.cut && failing(p, q.price, m.now, rules.cut) ? "cut"
       : m.now - p.openedAt >= s.limits.maxHoldHours * HOUR ? "time"
@@ -308,10 +329,10 @@ const today = (t: number, now: number) => Math.floor(t / DAY) === Math.floor(now
 export function check(s: State, p: Proposal, m: Market, rules: Rules = RULES): Check[] {
   const q = m.quote(p.mint);
   const price = q?.price ?? 0;
-  const risk = 1 - p.stop / price;
-  const reward = p.take / price - 1;
+  const risk = isShort(p) ? p.stop / price - 1 : 1 - p.stop / price;
+  const reward = isShort(p) ? 1 - p.take / price : p.take / price - 1;
   const last = s.closed.find((c) => c.mint === p.mint);
-  const slip = q ? q.impact("buy", p.sizeUsd) : 1;
+  const slip = q ? q.impact(isShort(p) ? "sell" : "buy", p.sizeUsd) : 1;
   return [
     { id: "confidence", ok: p.confidence >= MIN_CONFIDENCE },
     { id: "fresh", ok: !!q && m.now - q.at <= STALE_MS },
@@ -348,18 +369,19 @@ export function runCycle(s0: State, cycle: number, by: Author, proposals: Propos
   }
   proposals.forEach((raw, i) => {
     const q = m.quote(raw.mint);
-    let p = rules.sizing && q && raw.action === "buy" ? { ...raw, sizeUsd: sized(s, raw, q, equity(s, m)) } : raw;
-    let base = { ...p, id: `${cycle}-${i}`, t: m.now, sym: q?.sym ?? "?", by, score: q?.features?.score ?? 0, rsi: Math.round(q?.features?.rsi ?? 50), worstUsd: q && p.action === "buy" ? worst(p, q) : 0 };
+    const opens = raw.action === "buy" || raw.action === "short";
+    let p = rules.sizing && q && opens ? { ...raw, sizeUsd: sized(s, raw, q, equity(s, m)) } : raw;
+    let base = { ...p, id: `${cycle}-${i}`, t: m.now, sym: q?.sym ?? "?", by, score: q?.features?.score ?? 0, rsi: Math.round(q?.features?.rsi ?? 50), worstUsd: q && opens ? worst(p, q) : 0 };
     const log = (checks: Check[], outcome: Decision["outcome"]) => (s = { ...s, decisions: cap([{ ...base, checks, outcome }, ...s.decisions], 300) });
     const held = s.positions.find((x) => x.mint === p.mint);
     if (p.action === "sell" && held) {
       s = closePosition(s, held.id, m, "ai");
       return log([], "closed");
     }
-    if (p.action !== "buy") return log([], "hold");
+    if (p.action !== "buy" && p.action !== "short") return log([], "hold");
     let checks = check(s, p, m, rules);
     const blocked = checks.filter((c) => !c.ok).map((c) => c.id);
-    if (rules.swap && p.strategy === "rebound" && blocked.length && blocked.every((id) => id === "slots" || id === "kind" || id === "openrisk" || id === "cash" || id === "size")) {
+    if (rules.swap && p.action === "buy" && p.strategy === "rebound" && blocked.length && blocked.every((id) => id === "slots" || id === "kind" || id === "openrisk" || id === "cash" || id === "size")) {
       const { swap } = rules;
       const down = (x: Position) => m.quote(x.mint)!.price / x.entry;
       const [worstNow] = s.positions.filter((x) => { const now = m.quote(x.mint); return !!now && m.now - now.at <= STALE_MS && failing(x, now.price, m.now, swap); }).sort((a, b) => down(a) - down(b));
@@ -377,9 +399,11 @@ export function runCycle(s0: State, cycle: number, by: Author, proposals: Propos
       }
     }
     if (checks.some((c) => !c.ok)) return log(checks, "blocked");
-    const fill = q!.price * (1 + q!.impact("buy", p.sizeUsd));
+    const sh = p.action === "short";
+    /* A long buys at the ask; a short sells at the bid to open. Both post `cost` from USDC (a short posts it as margin). */
+    const fill = sh ? q!.price * (1 - q!.impact("sell", p.sizeUsd)) : q!.price * (1 + q!.impact("buy", p.sizeUsd));
     const pos: Position = {
-      id: `${p.mint}-${cycle}`, mint: p.mint, sym: q!.sym, units: p.sizeUsd / fill, cost: p.sizeUsd + NETWORK_FEE_USD, entry: fill, stop: p.stop, take: p.take, risk: fill - p.stop, peak: q!.price, openedAt: m.now, entryLiq: q!.liq, by, strategy: p.strategy, kind: q!.kind, quoted: q!.price, sol: m.solPrice,
+      id: `${p.mint}-${cycle}`, mint: p.mint, sym: q!.sym, units: p.sizeUsd / fill, cost: p.sizeUsd + NETWORK_FEE_USD, entry: fill, stop: p.stop, take: p.take, risk: sh ? p.stop - fill : fill - p.stop, peak: q!.price, openedAt: m.now, entryLiq: q!.liq, by, strategy: p.strategy, kind: q!.kind, quoted: q!.price, sol: m.solPrice, side: sh ? "short" : "long",
     };
     s = { ...s, vault: { ...s.vault!, USDC: s.vault!.USDC - pos.cost }, positions: [pos, ...s.positions] };
     log(checks, "opened");

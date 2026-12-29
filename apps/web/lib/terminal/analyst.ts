@@ -1,7 +1,7 @@
 import type { Limits, Proposal, RiskCode } from "./engine";
 import { ema, rsi } from "./indicators";
 import { REBOUND, RULES, type Rules } from "./rules";
-import { cheapInRange, fell, reasons, type Features } from "./signals";
+import { cheapInRange, fell, reasons, rose, type Features } from "./signals";
 import type { Candle, Pair } from "./types";
 
 export type Candidate = { pair: Pair; f: Features; spreadPct: number; held: boolean };
@@ -19,7 +19,10 @@ export function shortlist(all: Candidate[], { sideways, maxPositions, style }: P
   if (style === "rebound") {
     /* A cost may still be a rough estimate here, so a pair that looks costly goes last instead of out. It is bought only once a quote says it is cheap. */
     const costly = (c: Candidate) => Number(c.spreadPct > REBOUND.maxCostPct);
-    return [...held, ...all.filter((c) => !c.held && !c.pair.block && fell(c.f)).sort((a, b) => costly(a) - costly(b) || a.f.drop! - b.f.drop!).slice(0, CANDIDATES)];
+    /* The mirror short rule (rules.shorts) also looks at pairs that rose as sharply. For longs only this
+     * sort is identical to the original (every drop is negative, so |b|-|a| equals a-b). */
+    const signalled = (c: Candidate) => fell(c.f) || (!!rules.shorts && rose(c.f));
+    return [...held, ...all.filter((c) => !c.held && !c.pair.block && signalled(c)).sort((a, b) => costly(a) - costly(b) || Math.abs(b.f.drop!) - Math.abs(a.f.drop!)).slice(0, CANDIDATES)];
   }
   /* A cheap sideways pair has a low trend score by nature, so it is ranked by how far it fell. */
   const rank = (c: Candidate) => (sideways && rules.regime && cheapInRange(c.f) ? 60 - 10 * c.f.deviation : c.f.score);
@@ -50,8 +53,15 @@ export function ruleProposals(list: Candidate[], equity: number, { maxTradeUsd, 
   return list.map((c) => {
     const { pair, f, held } = c;
     if (style === "rebound") {
+      /* Mirror short: a rise as sharp as the fall the rebound buys. Same hold, stop and target, read upside-down. */
+      if (rules.shorts && !held && rose(f) && f.hour && c.spreadPct <= REBOUND.maxCostPct) {
+        return {
+          mint: pair.mint, action: "short", side: "short", strategy: "rebound", entry: pair.price, stop: pair.price * (1 + REBOUND.stop), take: pair.price * (1 - REBOUND.take),
+          sizeUsd: maxTradeUsd, confidence: 0.6, codes: reasons(f), against: objections(c),
+        };
+      }
       return {
-        mint: pair.mint, action: !held && fell(f) && f.hour && c.spreadPct <= REBOUND.maxCostPct ? "buy" : "hold", strategy: "rebound", entry: pair.price, stop: pair.price * (1 - REBOUND.stop), take: pair.price * (1 + REBOUND.take),
+        mint: pair.mint, action: !held && fell(f) && f.hour && c.spreadPct <= REBOUND.maxCostPct ? "buy" : "hold", side: "long", strategy: "rebound", entry: pair.price, stop: pair.price * (1 - REBOUND.stop), take: pair.price * (1 + REBOUND.take),
         sizeUsd: maxTradeUsd, confidence: 0.6, codes: reasons(f), against: objections(c),
       };
     }

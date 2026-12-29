@@ -21,6 +21,9 @@ export type Rules = {
   swap?: { hours: number; loss: number };
   /** Lets a rebound trade aim closer than its stop. Only for the win rate study in checks/winrate-plan.md. */
   near?: boolean;
+  /** Adds the mirror of the rebound rule: short a liquid coin after an equally sharp rise. Off by default.
+   *  The live bot and the published long backtest never set it, so their results are unchanged. */
+  shorts?: boolean;
 };
 export const RULES: Rules = { sizing: true, edge: true, regime: true, groups: true, pace: true, guards: true, swap: { hours: 3, loss: 0.04 } };
 export const OLD_RULES: Rules = { sizing: false, edge: false, regime: false, groups: false, pace: false, guards: false };
@@ -41,3 +44,7 @@ export const LOSER = { trades: 2, days: 3, restHours: 24 };
  * Written down in checks/dip-plan.md before it was run on May to November, where it ended about level.
  */
 export const REBOUND = { drop: 3, stop: 0.1, take: 0.3, maxCostPct: 0.4 };
+/** The mirror short rule (added 30 Dec 2026) uses the same drop/stop/take distances as REBOUND, read as a rise.
+ *  A short also pays to borrow the coin: a flat 0.02% of the position per hour it is held (~0.48% a day),
+ *  a conservative, fixed figure chosen before the run and not tuned. */
+export const SHORT_BORROW_PER_HOUR = 0.0002;

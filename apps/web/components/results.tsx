@@ -3,7 +3,7 @@
 import { useEffect, useState } from "react";
 import { signedPct, usd, utcDay } from "@/lib/format";
 import { type Experiment } from "@/lib/terminal/experiment";
-import { BalanceChart, Trades, type WindowData } from "./backtest-window";
+import { BalanceChart, Trades, type WindowPair, type WindowRun } from "./backtest-window";
 import { useStore } from "./providers";
 import { cx, Page, Skeleton, tone } from "./ui";
 
@@ -14,19 +14,20 @@ import { cx, Page, Skeleton, tone } from "./ui";
 export function Results() {
   const { t, lang, framed } = useStore();
   const [x, setX] = useState<Experiment | null>(null);
-  const [w, setW] = useState<WindowData | null>(null);
+  const [w, setW] = useState<WindowPair | null>(null);
+  const [mode, setMode] = useState<"long" | "both">("long");
   const [failed, setFailed] = useState(false);
 
-  // Завантаження experiment.json (підсумок за всю історію) і window.json (реальні угоди + крива за вікно)
+  // experiment.json — підсумок за всю історію; window-shorts.json — реальні угоди + крива за вікно (лонги / лонги+шорти)
   useEffect(() => {
     let on = true;
     fetch(framed ? "experiment.json" : "/experiment.json")
       .then((r) => (r.ok ? r.json() : Promise.reject()))
       .then((v: Experiment) => on && (v.days?.length && v.long ? setX(v) : setFailed(true)))
       .catch(() => on && setFailed(true));
-    fetch(framed ? "window.json" : "/window.json")
+    fetch(framed ? "window-shorts.json" : "/window-shorts.json")
       .then((r) => (r.ok ? r.json() : Promise.reject()))
-      .then((v: WindowData) => on && v.curve?.length && setW(v))
+      .then((v: WindowPair) => on && v.longsOnly?.curve?.length && setW(v))
       .catch(() => {});
     return () => void (on = false);
   }, [framed]);
@@ -47,28 +48,20 @@ export function Results() {
     );
   }
 
-  // Трансформація даних з JSON у формат, зрозумілий компоненту Days
-  // days[] з JSON має: t, pnl, value, hold, trades
-  // Компонент Days очікує: t, share (у частках), money
-  const test = x.days.map((d) => ({
-    t: d.t,
-    share: d.pnl / (d.value - d.pnl || 1), // % прибутку за день від балансу на початок дня
-  }));
-
-  // Додаткові метрики для аналізу
-  const last = x.days[x.days.length - 1];
   const long = x.long.rebound;
-
-  // Підсумок по вікну днів (реальні дані з бектесту, нічого не вигадано)
-  const startBal = x.days[0].value - x.days[0].pnl;
-  const endBal = last.value;
-  const winRet = startBal ? endBal / startBal - 1 : 0;
-  const upDays = x.days.filter((d) => d.pnl > 0).length;
-  const downDays = x.days.filter((d) => d.pnl < 0).length;
-  const shares = x.days.map((d) => d.pnl / (d.value - d.pnl || 1));
-  const best = Math.max(...shares);
-  const worst = Math.min(...shares);
-  const totalTrades = x.days.reduce((a, d) => a + d.trades, 0);
+  // Активний прогін за вікно: лише лонги або лонги+шорти (реальні дані з бектесту, нічого не вигадано)
+  const active: WindowRun | null = w ? (mode === "both" ? w.combined : w.longsOnly) : null;
+  const sum = active && {
+    bars: active.days.map((d) => ({ t: d.t, share: d.pnl / (d.value - d.pnl || 1) })),
+    startBal: active.start,
+    endBal: active.end,
+    winRet: active.ret,
+    upDays: active.days.filter((d) => d.pnl > 0).length,
+    downDays: active.days.filter((d) => d.pnl < 0).length,
+    best: Math.max(...active.days.map((d) => d.pnl / (d.value - d.pnl || 1))),
+    worst: Math.min(...active.days.map((d) => d.pnl / (d.value - d.pnl || 1))),
+    totalTrades: active.longs + active.shorts,
+  };
 
   return (
     <Page title={t("Перевірка на минулих цінах", "Tested on past prices", "Проверка на прошлых ценах")}>
@@ -80,50 +73,74 @@ export function Results() {
         )}
       </p>
 
-      {/* Графік PnL по днях */}
+      {/* Перемикач: лише лонги / лонги + шорти */}
+      {w && (
+        <div className="mb-4 flex flex-wrap items-center gap-3">
+          <div className="inline-flex rounded-lg border border-line p-0.5">
+            {([["long", t("Лише лонги", "Longs only", "Только лонги")], ["both", t("Лонги + шорти", "Longs + shorts", "Лонги + шорты")]] as const).map(([k, label]) => (
+              <button key={k} type="button" onClick={() => setMode(k)} className={cx("rounded-md px-3 py-1.5 text-[13px] font-semibold", mode === k ? "bg-violet-strong text-white" : "text-soft")}>{label}</button>
+            ))}
+          </div>
+          <span className="text-[12.5px] text-mute">
+            {t("Лише лонги", "Longs only", "Только лонги")} <b className={tone(w.longsOnly.ret)}>{signedPct(lang, w.longsOnly.ret)}</b> · {t("з шортами", "with shorts", "с шортами")} <b className={tone(w.combined.ret)}>{signedPct(lang, w.combined.ret)}</b>
+          </span>
+        </div>
+      )}
+
+      {mode === "both" && (
+        <div className="mb-4 flex items-start gap-2 rounded-xl border px-4 py-2.5 text-[13px]" style={{ borderColor: "var(--amber, #ffcf6a)", color: "var(--amber, #ffcf6a)", background: "rgba(255,207,106,.1)" }}>
+          ⚠ {t(
+            "Шорти додано 30 грудня 2026 — дзеркало правила «Відскок»: шорт після такого ж різкого зростання, той самий час, стоп і ризик, плюс плата за позику 0,02%/год. Ці дні вже були використані як тестові, тож це не свіжа перевірка, а демонстрація. Результат показано як є, правило не підлаштовували.",
+            "Shorts were added on 30 Dec 2026 — the mirror of the rebound rule: short after an equally sharp rise, same hold, stop and risk, plus a 0.02%/hour borrow cost. These days were already used as a test window, so this is a demonstration, not a fresh check. The result is shown as is; the rule was not tuned.",
+            "Шорты добавлены 30 декабря 2026 — зеркало правила «Отскок»: шорт после такого же резкого роста, то же время, стоп и риск, плюс плата за заём 0,02%/час. Эти дни уже использованы как тестовое окно, поэтому это демонстрация, а не свежая проверка. Результат показан как есть, правило не подстраивали."
+          )}
+        </div>
+      )}
+
+      {/* Графік і щоденна динаміка */}
       <section className="rounded-xl bg-panel p-4 sm:p-6">
         <div className="mb-4 flex flex-wrap items-baseline justify-between gap-2">
           <h3 className="text-sm font-bold uppercase tracking-wider text-soft">
             {t("Щоденна динаміка", "Daily Performance", "Ежедневная динамика")}
           </h3>
-          <span className="num text-xs text-soft">
-            {utcDay(lang, x.days[0].t)} – {utcDay(lang, last.t)} · {t("вікно", "window", "окно")} {x.days.length} {t("дн.", "days", "дн.")}
-          </span>
+          {active && <span className="num text-xs text-soft">{utcDay(lang, active.from)} – {utcDay(lang, active.to)} · {t("вікно", "window", "окно")} {active.days.length} {t("дн.", "days", "дн.")}</span>}
         </div>
 
-        <dl className="mb-5 grid grid-cols-2 gap-x-6 gap-y-3 sm:grid-cols-4">
-          <div>
-            <dt className="text-[11px] uppercase tracking-wide text-soft">{t("Початок → кінець", "Start → end", "Начало → конец")}</dt>
-            <dd className="num m-0 text-[15px] font-bold text-ink">{usd(lang, startBal)} → {usd(lang, endBal)}</dd>
-          </div>
-          <div>
-            <dt className="text-[11px] uppercase tracking-wide text-soft">{t("За вікно", "Over the window", "За окно")}</dt>
-            <dd className={cx("num m-0 text-[15px] font-bold", tone(winRet))}>{signedPct(lang, winRet)}</dd>
-          </div>
-          <div>
-            <dt className="text-[11px] uppercase tracking-wide text-soft">{t("Дні +/−", "Up / down days", "Дни +/−")}</dt>
-            <dd className="num m-0 text-[15px] font-bold text-ink"><span className="text-gain">{upDays}</span> / <span className="text-loss">{downDays}</span> · {totalTrades} {t("угод", "trades", "сделок")}</dd>
-          </div>
-          <div>
-            <dt className="text-[11px] uppercase tracking-wide text-soft">{t("Найкращий / найгірший", "Best / worst", "Лучший / худший")}</dt>
-            <dd className="num m-0 text-[15px] font-bold"><span className="text-gain">{signedPct(lang, best)}</span> <span className="text-soft">/</span> <span className="text-loss">{signedPct(lang, worst)}</span></dd>
-          </div>
-        </dl>
+        {active && sum ? (
+          <>
+            <dl className="mb-5 grid grid-cols-2 gap-x-6 gap-y-3 sm:grid-cols-4">
+              <div>
+                <dt className="text-[11px] uppercase tracking-wide text-soft">{t("Початок → кінець", "Start → end", "Начало → конец")}</dt>
+                <dd className="num m-0 text-[15px] font-bold text-ink">{usd(lang, sum.startBal)} → {usd(lang, sum.endBal)}</dd>
+              </div>
+              <div>
+                <dt className="text-[11px] uppercase tracking-wide text-soft">{t("За вікно", "Over the window", "За окно")}</dt>
+                <dd className={cx("num m-0 text-[15px] font-bold", tone(sum.winRet))}>{signedPct(lang, sum.winRet)}</dd>
+              </div>
+              <div>
+                <dt className="text-[11px] uppercase tracking-wide text-soft">{mode === "both" ? t("Лонги / шорти", "Longs / shorts", "Лонги / шорты") : t("Дні +/−", "Up / down days", "Дни +/−")}</dt>
+                <dd className="num m-0 text-[15px] font-bold text-ink">{mode === "both" ? <><span className="text-violet">{active.longs}</span> / <span className="text-loss">{active.shorts}</span> {t("шорт", "short", "шорт")}</> : <><span className="text-gain">{sum.upDays}</span> / <span className="text-loss">{sum.downDays}</span> · {sum.totalTrades} {t("угод", "trades", "сделок")}</>}</dd>
+              </div>
+              <div>
+                <dt className="text-[11px] uppercase tracking-wide text-soft">{t("Найкращий / найгірший", "Best / worst", "Лучший / худший")}</dt>
+                <dd className="num m-0 text-[15px] font-bold"><span className="text-gain">{signedPct(lang, sum.best)}</span> <span className="text-soft">/</span> <span className="text-loss">{signedPct(lang, sum.worst)}</span></dd>
+              </div>
+            </dl>
 
-        {/* Реальна крива балансу в часі */}
-        {w ? <BalanceChart data={w} /> : <Skeleton className="h-64" />}
+            <BalanceChart data={active} />
 
-        {/* Щоденні стовпці — менші, під графіком */}
-        <h4 className="mb-2 mt-6 text-[11px] font-bold uppercase tracking-wide text-soft">{t("За днями", "By day", "По дням")}</h4>
-        <Days days={test} label={t("Прибуток/збиток за день", "Profit/Loss per day", "Прибыль/убыток за день")} />
+            <h4 className="mb-2 mt-6 text-[11px] font-bold uppercase tracking-wide text-soft">{t("За днями", "By day", "По дням")}</h4>
+            <Days days={sum.bars} label={t("Прибуток/збиток за день", "Profit/Loss per day", "Прибыль/убыток за день")} />
 
-        <p className="mb-0 mt-4 max-w-[76ch] text-[13px] text-soft">
-          {t(
-            "Фіолетова лінія — баланс бота, пунктир — якби просто купити й тримати SOL. Деякі дні в плюсі чи мінусі через позиції, що ще відкриті: наприклад 23 грудня відкрито 4 угоди і жодної не закрито того дня, тому плюс того дня — з відкритих позицій, які закрилися наступного дня (видно у списку угод нижче). Це коротке недавнє вікно; повний результат за всю історію — у блоці «Повна історія», і він від'ємний. Короткий плюс тут не означає, що бот заробляє.",
-            "The violet line is the bot’s balance; the dashed line is simply buying and holding SOL. Some days are up or down because of positions still open: e.g. on Dec 23 four trades were opened and none closed that day, so that day’s gain is from open positions that closed the next day (visible in the trade list below). This is a short recent window; the full-history result is in “Full history” below and it is negative. A short plus here does not mean the bot earns.",
-            "Фиолетовая линия — баланс бота, пунктир — если просто купить и держать SOL. Некоторые дни в плюсе или минусе из-за ещё открытых позиций: например 23 декабря открыто 4 сделки и ни одна не закрыта в тот день, поэтому плюс того дня — из открытых позиций, закрывшихся на следующий день (видно в списке сделок ниже). Это короткое недавнее окно; полный результат за всю историю — в блоке «Полная история», и он отрицательный. Короткий плюс здесь не значит, что бот зарабатывает."
-          )}
-        </p>
+            <p className="mb-0 mt-4 max-w-[76ch] text-[13px] text-soft">
+              {t(
+                "Фіолетова лінія — баланс бота, пунктир — якби просто купити й тримати SOL. Деякі дні в плюсі чи мінусі через позиції, що ще відкриті, тому прибуток дня може бути без закритих угод того дня — це видно у списку угод нижче за часом відкриття й закриття. Це коротке недавнє вікно; повний результат за всю історію — у блоці «Повна історія», і він від'ємний.",
+                "The violet line is the bot’s balance; the dashed line is simply buying and holding SOL. Some days are up or down because of positions still open, so a day’s gain can show with no trades closed that day — see the trade list below with each trade’s open and close time. This is a short recent window; the full-history result is in “Full history” below and it is negative.",
+                "Фиолетовая линия — баланс бота, пунктир — если просто купить и держать SOL. Некоторые дни в плюсе или минусе из-за ещё открытых позиций, поэтому прибыль дня может быть без закрытых сделок в тот день — это видно в списке сделок ниже по времени открытия и закрытия. Это короткое недавнее окно; полный результат за всю историю — в блоке «Полная история», и он отрицательный."
+              )}
+            </p>
+          </>
+        ) : <Skeleton className="h-80" />}
       </section>
 
       {/* Реальний список угод */}
@@ -132,9 +149,9 @@ export function Results() {
           <h3 className="text-sm font-bold uppercase tracking-wider text-soft">
             {t("Угоди", "Trades", "Сделки")}
           </h3>
-          {w && <span className="num text-xs text-soft">{w.trades.length} {t("угод", "trades", "сделок")}</span>}
+          {active && <span className="num text-xs text-soft">{active.trades.length} {t("угод", "trades", "сделок")}</span>}
         </div>
-        {w ? <Trades trades={w.trades} /> : <Skeleton className="h-40" />}
+        {active ? <Trades trades={active.trades} /> : <Skeleton className="h-40" />}
       </section>
 
       {/* Повна історія — лише лонги */}

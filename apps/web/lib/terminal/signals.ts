@@ -101,6 +101,9 @@ export const cheapInRange = (f: Features) => f.regime === "range" && f.deviation
 /** A fall sharp enough for the rebound rule. */
 export const fell = (f: Features) => f.drop !== null && f.drop <= -REBOUND.drop;
 
+/** A rise as sharp as `fell` is a fall: the mirror signal for the short rule. `drop` is symmetric. */
+export const rose = (f: Features) => f.drop !== null && f.drop >= REBOUND.drop;
+
 export type ReasonCode = "sharp_fall" | "range_low" | "trend_up" | "momentum_up" | "breakout" | "volume" | "above_vwap" | "hot" | "trend_down" | "flat";
 
 /** The strongest facts behind a score, in plain categories the interface can translate. */

@@ -10,17 +10,21 @@ export type WindowTrade = {
   entry: number; exit: number; units: number; cost: number; fees: number;
   pnl: number; pnlPct: number; reason: string; strategy: string; open: boolean;
 };
-export type WindowData = {
-  made: number; start: number; from: number; to: number;
+export type WindowDay = { t: number; to: number; pnl: number; hold: number; value: number; opened: number; closed: number; openAtEnd: number };
+/** One backtest run over the window: its equity curve, trades and daily rollup. */
+export type WindowRun = {
+  start: number; from: number; to: number; end: number; ret: number; longs: number; shorts: number;
   curve: { t: number; bot: number; hold: number }[];
   trades: WindowTrade[];
-  days: { t: number; to: number; pnl: number; hold: number; value: number; opened: number; closed: number; openAtEnd: number }[];
+  days: WindowDay[];
 };
+/** The window run twice: longs only (the published rule) and longs + the mirror short rule. */
+export type WindowPair = { made: number; start: number; from: number; to: number; longsOnly: WindowRun; combined: WindowRun };
 
 const px = (x: number) => (x >= 1 ? x.toFixed(3) : x >= 0.001 ? x.toFixed(5) : x.toPrecision(3));
 
 /** Real equity curve: the bot's balance vs. buying and holding SOL, over time. Hover reads the values. */
-export function BalanceChart({ data }: { data: WindowData }) {
+export function BalanceChart({ data }: { data: WindowRun }) {
   const { t, lang } = useStore();
   const [hover, setHover] = useState<number | null>(null);
   const svgRef = useRef<SVGSVGElement>(null);
