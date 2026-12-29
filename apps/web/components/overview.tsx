@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import type { View } from "@/lib/client/backend";
 import { BrowserBackend } from "@/lib/client/market";
+import { WALLET_ON } from "@/lib/flags";
 import { dateTime, day, ends, num, price, short, signedPct, signedUsd, time, usd } from "@/lib/format";
 import { byDay, byPair, exits, ladder, PERIODS, profit, type DaySum, type Period } from "@/lib/terminal/overview";
 import { exitText, phaseText } from "@/lib/terminal/text";
@@ -129,6 +130,7 @@ function DayBars({ days, kind }: { days: DaySum[]; kind: "pnl" | "count" }) {
 
 function ConnectCard() {
   const { t, lang, linked, setPanel } = useStore();
+  if (!WALLET_ON) return null;
   if (linked)
     return (
       <button type="button" onClick={() => setPanel("wallet")} className="flex min-h-16 w-full items-center gap-4 rounded-xl bg-panel px-4 text-left hover:bg-raised">

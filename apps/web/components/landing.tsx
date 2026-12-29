@@ -2,6 +2,7 @@
 
 import { Check, Wallet, X } from "lucide-react";
 import Link from "next/link";
+import { WALLET_ON } from "@/lib/flags";
 import { short } from "@/lib/format";
 import { phaseText } from "@/lib/terminal/text";
 import { Core } from "./core";
@@ -30,9 +31,9 @@ export function Landing() {
             <p className="mb-7 mt-5 max-w-[52ch] text-xl text-soft">{t("Він оцінює реальний ринок, сам відкриває і закриває угоди та пояснює кожну. Поки що на віртуальні гроші, щоб ви побачили результат до того, як ризикувати.", "It scores the real market, opens and closes trades itself and explains each one. For now with virtual money, so you can see how it works first.", "Он оценивает реальный рынок, сам открывает и закрывает сделки и объясняет каждую. Пока на виртуальные деньги, чтобы вы сначала увидели, как он работает.")}</p>
             <div className="flex flex-wrap gap-3">
             <Link href="/terminal" className={buttonClass("primary", "min-h-13 px-7 text-lg no-underline")}>{view && !view.state.vault ? t("Запустити демо", "Start the demo", "Запустить демо") : t("Відкрити термінал", "Open the terminal", "Открыть терминал")}</Link>
-            <button type="button" onClick={() => setPanel("wallet")} className={buttonClass("quiet", "min-h-13 px-6 text-lg")}><Wallet size={20} className={linked ? "text-gain" : "text-peach"} aria-hidden />{linked ? short(linked.address) : t("Підключити гаманець", "Connect wallet", "Подключить кошелёк")}</button>
+            {WALLET_ON && <button type="button" onClick={() => setPanel("wallet")} className={buttonClass("quiet", "min-h-13 px-6 text-lg")}><Wallet size={20} className={linked ? "text-gain" : "text-peach"} aria-hidden />{linked ? short(linked.address) : t("Підключити гаманець", "Connect wallet", "Подключить кошелёк")}</button>}
             </div>
-            <p className="mb-0 mt-3 text-base text-mute">{t("Гаманець потрібен лише для перегляду балансу. Демо працює і без нього.", "The wallet is only for viewing your balance. The demo works without it.", "Кошелёк нужен только для просмотра баланса. Демо работает и без него.")}</p>
+            {WALLET_ON && <p className="mb-0 mt-3 text-base text-mute">{t("Гаманець потрібен лише для перегляду балансу. Демо працює і без нього.", "The wallet is only for viewing your balance. The demo works without it.", "Кошелёк нужен только для просмотра баланса. Демо работает и без него.")}</p>}
           </div>
           <div>
             <Core className="h-[clamp(300px,42vw,520px)]" />

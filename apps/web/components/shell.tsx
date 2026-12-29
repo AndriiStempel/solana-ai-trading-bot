@@ -7,6 +7,7 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import type { View } from "@/lib/client/backend";
 import { BrowserBackend } from "@/lib/client/market";
 import { ReplayBackend, SPEEDS } from "@/lib/client/replay";
+import { WALLET_ON } from "@/lib/flags";
 import { dateTime, num, short, usd } from "@/lib/format";
 import { STYLE, phaseText } from "@/lib/terminal/text";
 import { useStore, type PhoneTab } from "./providers";
@@ -84,7 +85,7 @@ export function Shell({ children }: { children: ReactNode }) {
   const path = usePathname();
   const [more, setMore] = useState(false);
   useEffect(() => setMore(false), [path, tab]);
-  const pages: [string, string][] = [["/overview", t("Огляд", "Overview", "Обзор")], ["/terminal", t("Термінал", "Terminal", "Терминал")], ["/fresh", t("Нові монети", "New coins", "Новые монеты")], ["/account", t("Сейф", "Vault", "Сейф")], ["/results", t("Перевірка", "Backtest", "Проверка")], ["/history", t("Історія", "History", "История")], ["/settings", t("Налаштування", "Settings", "Настройки")]];
+  const pages: [string, string][] = ([["/overview", t("Огляд", "Overview", "Обзор")], ["/terminal", t("Термінал", "Terminal", "Терминал")], ["/fresh", t("Нові монети", "New coins", "Новые монеты")], ["/account", t("Сейф", "Vault", "Сейф")], ["/results", t("Перевірка", "Backtest", "Проверка")], ["/history", t("Історія", "History", "История")], ["/settings", t("Налаштування", "Settings", "Настройки")]] as [string, string][]).filter(([href]) => WALLET_ON || href !== "/account");
   const phone: [PhoneTab, string, LucideIcon][] = [["chart", t("Графік", "Chart", "График"), CandlestickChart], ["pairs", t("Пари", "Pairs", "Пары"), List], ["ai", t("Бот", "Bot", "Бот"), Sparkles], ["trades", t("Угоди", "Trades", "Сделки"), ArrowLeftRight]];
   const terminal = path === "/terminal";
   const value = view ? vaultValue(view) : 0;
@@ -100,8 +101,12 @@ export function Shell({ children }: { children: ReactNode }) {
             {view && (
               <>
                 <span className="hidden items-center gap-2 text-soft xl:flex"><span className={cx("size-2 rounded-full", PHASE_DOT[view.phase])} aria-hidden />{phaseText(t, view.phase)}</span>
-                <Link href="/account" className="text-right leading-tight text-ink no-underline"><span className="block text-[13px] text-mute">{t("Віртуальний сейф", "Virtual vault", "Виртуальный сейф")}</span><Num value={value} format={(n) => usd(lang, n)} className="font-bold" /></Link>
-                <button type="button" onClick={() => setPanel("wallet")} aria-label={linked ? t("Гаманець підключено", "Wallet connected", "Кошелёк подключён") : t("Підключити гаманець", "Connect wallet", "Подключить кошелёк")} className="num flex min-h-10 items-center gap-2 rounded-md bg-raised px-3 font-semibold hover:bg-line"><Wallet size={18} className={linked ? "text-gain" : "text-soft"} aria-hidden /><span className="hidden sm:inline">{linked ? `${short(linked.address)}${linked.balance ? ` · ${num(lang, linked.balance.SOL, 3)} SOL` : ""}` : t("Підключити гаманець", "Connect wallet", "Подключить кошелёк")}</span></button>
+                {WALLET_ON && (
+                  <>
+                    <Link href="/account" className="text-right leading-tight text-ink no-underline"><span className="block text-[13px] text-mute">{t("Віртуальний сейф", "Virtual vault", "Виртуальный сейф")}</span><Num value={value} format={(n) => usd(lang, n)} className="font-bold" /></Link>
+                    <button type="button" onClick={() => setPanel("wallet")} aria-label={linked ? t("Гаманець підключено", "Wallet connected", "Кошелёк подключён") : t("Підключити гаманець", "Connect wallet", "Подключить кошелёк")} className="num flex min-h-10 items-center gap-2 rounded-md bg-raised px-3 font-semibold hover:bg-line"><Wallet size={18} className={linked ? "text-gain" : "text-soft"} aria-hidden /><span className="hidden sm:inline">{linked ? `${short(linked.address)}${linked.balance ? ` · ${num(lang, linked.balance.SOL, 3)} SOL` : ""}` : t("Підключити гаманець", "Connect wallet", "Подключить кошелёк")}</span></button>
+                  </>
+                )}
                 <StopControl view={view} />
               </>
             )}
