@@ -85,7 +85,7 @@ export function Shell({ children }: { children: ReactNode }) {
   const path = usePathname();
   const [more, setMore] = useState(false);
   useEffect(() => setMore(false), [path, tab]);
-  const pages: [string, string][] = ([["/overview", t("Огляд", "Overview", "Обзор")], ["/terminal", t("Термінал", "Terminal", "Терминал")], ["/fresh", t("Нові монети", "New coins", "Новые монеты")], ["/account", t("Сейф", "Vault", "Сейф")], ["/results", t("Перевірка", "Backtest", "Проверка")], ["/history", t("Історія", "History", "История")], ["/settings", t("Налаштування", "Settings", "Настройки")]] as [string, string][]).filter(([href]) => WALLET_ON || href !== "/account");
+  const pages: [string, string][] = ([["/overview", t("Огляд", "Overview", "Обзор")], ["/terminal", t("Термінал", "Terminal", "Терминал")], ["/fresh", t("Нові монети", "New coins", "Новые монеты")], ["/account", t("Сейф", "Vault", "Сейф")], ["/results", t("Перевірка", "Backtest", "Проверка")], ["/simulator", t("Симулятор", "Simulator", "Симулятор")], ["/history", t("Історія", "History", "История")], ["/settings", t("Налаштування", "Settings", "Настройки")]] as [string, string][]).filter(([href]) => WALLET_ON || href !== "/account");
   const phone: [PhoneTab, string, LucideIcon][] = [["chart", t("Графік", "Chart", "График"), CandlestickChart], ["pairs", t("Пари", "Pairs", "Пары"), List], ["ai", t("Бот", "Bot", "Бот"), Sparkles], ["trades", t("Угоди", "Trades", "Сделки"), ArrowLeftRight]];
   const terminal = path === "/terminal";
   const value = view ? vaultValue(view) : 0;
