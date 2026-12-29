@@ -1,0 +1,9 @@
+# Real candles (large, re-fetchable) and runtime files — never committed
+data/*.csv
+reports/engine_state.json
+reports/engine_state.json.tmp
+reports/paper_trades.csv
+reports/risk.log
+STOP.flag
+__pycache__/
+*.pyc

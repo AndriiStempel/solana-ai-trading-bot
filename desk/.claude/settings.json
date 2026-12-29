@@ -1,0 +1,15 @@
+{
+  "$comment": "The risk wall and secrets are locked. These deny rules keep any session from reading credentials or quietly editing the risk limits. Only the owner changes risk/ or removes STOP.flag.",
+  "permissions": {
+    "deny": [
+      "Read(.env)",
+      "Read(.env.*)",
+      "Read(**/.env)",
+      "Read(**/*.key)",
+      "Read(**/secrets/**)",
+      "Edit(risk/**)",
+      "Write(risk/**)",
+      "Edit(.claude/settings.json)"
+    ]
+  }
+}
