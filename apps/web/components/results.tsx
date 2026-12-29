@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import { signedPct, usd, utcDay, utcTime } from "@/lib/format";
 import { ownDays, type Experiment } from "@/lib/terminal/experiment";
+import { Crossing } from "./crossing";
 import { ForwardTest } from "./forward";
 import { useStore } from "./providers";
 import { cx, Page, Skeleton, tone } from "./ui";
@@ -65,6 +66,7 @@ export function Results() {
         <p className="mb-0 mt-4 max-w-[95ch] text-[15px] text-mute">{t(`Угоди вирішують правила бота, а не Opus 5.6. Період: ${utcTime(lang, x.days[0].t)} – ${utcTime(lang, last.to)} UTC, дні за UTC. Рахунок у перевірці мав $10 000, тут його зменшено до $100. Правила частково підбирали на цих днях. У довгій перевірці стиль «Обережний тренд» дав ${signedPct(lang, x.long.careful, 0)}, «Сміливий тренд» ${signedPct(lang, x.long.bold, 0)}. Минулий результат не гарантує прибутку.`, `The bot's rules made these trades, not Opus 5.6. Period: ${utcTime(lang, x.days[0].t)} – ${utcTime(lang, last.to)} UTC, days follow UTC. The tested account held $10,000, scaled here to $100. The rules were partly tuned on these days. In the long test the Careful trend style gave ${signedPct(lang, x.long.careful, 0)} and Bold trend ${signedPct(lang, x.long.bold, 0)}. Past results do not guarantee profit.`, `Сделки выбирали правила бота, а не Opus 5.6. Период: ${utcTime(lang, x.days[0].t)} – ${utcTime(lang, last.to)} UTC, дни по UTC. Счёт в проверке был $10 000, здесь он уменьшен до $100. Правила частично подбирали на этих днях. В долгой проверке стиль «Осторожный тренд» дал ${signedPct(lang, x.long.careful, 0)}, «Смелый тренд» ${signedPct(lang, x.long.bold, 0)}. Прошлый результат не гарантирует прибыли.`)}</p>
         {own.length > 0 && <div className="mt-6 border-t border-line pt-5"><h3 className="m-0 mb-4 text-base"><span className="text-gain">{t("Наживо.", "Live.", "Вживую.")}</span> {t("Ваш віртуальний рахунок", "Your own virtual account", "Ваш виртуальный счёт")}</h3><Days days={own} label={t("Дні вашого рахунку", "Days of your account", "Дни вашего счёта")} /></div>}
       </section>
+      <Crossing />
       <ForwardTest />
     </Page>
   );

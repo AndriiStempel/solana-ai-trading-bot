@@ -153,11 +153,14 @@ test("ліміти перевіряються і зберігаються", asyn
   await expect(sideways).toBeChecked();
 });
 
-test("на сторінці перевірки лише таймлайн, підсумок на $100 і рядок про довгу перевірку", async ({ page }) => {
+test("на сторінці перевірки таймлайн, підсумок на $100, рядок про довгу перевірку і угоди за EMA 9", async ({ page }) => {
   const { days, long } = await (await page.request.get("/experiment.json")).json();
   await page.goto("/results");
   await expect(page.getByRole("heading", { level: 1 })).toHaveText("Перевірка на минулих цінах");
-  await expect(page.getByRole("table")).toHaveCount(0);
+  const x = await (await page.request.get("/crossing.json")).json();
+  const rules = page.getByTestId("crossing");
+  await expect(rules.getByRole("region").locator("tbody tr")).toHaveCount(x.trades.length);
+  await expect(rules.getByText("січень 2025 – листопад 2026")).toBeVisible();
   const uk = (n: number) => n.toFixed(2).replace(".", ",");
   await expect(page.getByRole("definition").first()).toHaveText(`$${uk(days.at(-1).value / 100)}`);
   await expect(page.getByText(`Довга перевірка, січень 2025 – травень 2026: бот −${Math.round(-100 * long.rebound.ret)}%, SOL −${Math.round(-100 * long.rebound.hold)}%.`)).toBeVisible();

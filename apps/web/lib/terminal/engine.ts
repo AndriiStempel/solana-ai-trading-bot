@@ -1,7 +1,7 @@
 import { NETWORK_FEE_USD } from "./fills";
 import { DRAWDOWN, LOSER, MIN_EDGE, RULES, type Rules } from "./rules";
 import type { Features, ReasonCode, Regime } from "./signals";
-import type { Block, Kind } from "./types";
+import type { Block, Candle, Kind } from "./types";
 
 /**
  * Paper account and trading rules. Pure functions: state in, state out. The browser replay, the
@@ -385,4 +385,44 @@ export function runCycle(s0: State, cycle: number, by: Author, proposals: Propos
     log(checks, "opened");
   });
   return mark(s, m);
+}
+
+/** The risk rules of the EMA 9 crossing, checks/crossing-plan.md. `fee` is a share of the trade and `network` dollars, both on each side. */
+export const CROSSING = { start: 100, share: 0.1, stop: 0.03, take: 0.06, fee: 0.001, network: 0.0005 };
+export type CrossingTrade = { openedAt: number; closedAt: number; entry: number; exit: number; /** Result as a share of the money in the trade, costs included. */ pnl: number; usd: number; reason: "take" | "stop" | "signal" | "open" };
+export type CrossingResult = { trades: CrossingTrade[]; value: number; drawdown: number };
+
+/**
+ * Trades the readings of `analyzeMarket` one position at a time. A signal is known at a candle's close and filled at the next open.
+ * A position left at the end is valued at the last close and marked "open". `everySignal` lets a sell signal close a winning position too.
+ */
+export function tradeCrossing(cs: Candle[], readings: { signal: "buy" | "sell" | null }[], from: number, { share = CROSSING.share, everySignal = false } = {}): CrossingResult {
+  const { stop, take, fee, network } = CROSSING;
+  const trades: CrossingTrade[] = [];
+  let value = CROSSING.start;
+  let peak = value;
+  let drawdown = 0;
+  let held: { t: number; entry: number; size: number } | null = null;
+  const close = (t: number, exit: number, reason: CrossingTrade["reason"]) => {
+    const { entry, size, t: openedAt } = held!;
+    const usd = (size - network) * (1 - fee) * (exit / entry) * (1 - fee) - network - size;
+    value += usd;
+    trades.push({ openedAt, closedAt: t, entry, exit, pnl: usd / size, usd, reason });
+    peak = Math.max(peak, value);
+    drawdown = Math.max(drawdown, 1 - value / peak);
+    held = null;
+  };
+  for (let i = 1; i < cs.length; i++) {
+    const c = cs[i];
+    if (c.t < from) continue;
+    const signal = readings[i - 1].signal;
+    if (held && signal === "sell" && (everySignal || cs[i - 1].c <= (held as { entry: number }).entry)) close(c.t, c.o, "signal");
+    else if (!held && signal === "buy" && value > 1) held = { t: c.t, entry: c.o, size: value * share };
+    if (!held) continue;
+    const { entry } = held as { entry: number };
+    if (c.l <= entry * (1 - stop)) close(c.t, Math.min(c.o, entry * (1 - stop)), "stop");
+    else if (c.h >= entry * (1 + take)) close(c.t, Math.max(c.o, entry * (1 + take)), "take");
+  }
+  if (held) close(cs[cs.length - 1].t, cs[cs.length - 1].c, "open");
+  return { trades, value, drawdown };
 }

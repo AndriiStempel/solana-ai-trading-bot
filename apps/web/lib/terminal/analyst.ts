@@ -1,7 +1,8 @@
 import type { Limits, Proposal, RiskCode } from "./engine";
+import { ema, rsi } from "./indicators";
 import { REBOUND, RULES, type Rules } from "./rules";
 import { cheapInRange, fell, reasons, type Features } from "./signals";
-import type { Pair } from "./types";
+import type { Candle, Pair } from "./types";
 
 export type Candidate = { pair: Pair; f: Features; spreadPct: number; held: boolean };
 export const CANDIDATES = 8;
@@ -126,3 +127,25 @@ why: one or two short sentences in ${{ uk: "Ukrainian", ru: "Russian", en: "Engl
 }
 
 export const ANSWER_SHAPE = `{"decisions":[{"id":"P1","action":"buy|sell|hold","stop_loss":0,"take_profit":0,"confidence":0,"why":"","why_not":"","invalidation":""}]}`;
+
+export type Reading = { t: number; ema9: number | null; ema21: number | null; rsi: number | null; /** Volume against the average of the 20 candles before. */ volume: number | null; signal: "buy" | "sell" | null };
+
+/**
+ * EMA 9 crossing with RSI and volume, checks/crossing-plan.md. One reading per closed candle.
+ * A reading uses that candle and older ones only, so later prices never change it.
+ */
+export function analyzeMarket(candles: Candle[]): Reading[] {
+  const close = candles.map((c) => c.c);
+  const [fast, slow, strength] = [ema(close, 9), ema(close, 21), rsi(close, 14)];
+  return candles.map((c, i) => {
+    const before = i >= 20 ? candles.slice(i - 20, i).reduce((a, x) => a + x.v, 0) / 20 : 0;
+    const volume = before > 0 ? c.v / before : null;
+    const [e, last, r] = [fast[i], i ? fast[i - 1] : null, strength[i]];
+    let signal: Reading["signal"] = null;
+    if (e !== null && last !== null && r !== null) {
+      if (c.c < e || r > 75) signal = "sell";
+      else if (close[i - 1] <= last && c.c > e && r < 70 && volume !== null && volume > 1) signal = "buy";
+    }
+    return { t: c.t, ema9: e, ema21: slow[i], rsi: r, volume, signal };
+  });
+}
