@@ -23,8 +23,8 @@ export type WindowPair = { made: number; start: number; from: number; to: number
 
 const px = (x: number) => (x >= 1 ? x.toFixed(3) : x >= 0.001 ? x.toFixed(5) : x.toPrecision(3));
 
-/** Real equity curve: the bot's balance vs. buying and holding SOL, over time. Hover reads the values. */
-export function BalanceChart({ data }: { data: WindowRun }) {
+/** Equity curve over time. `benchmark` adds the buy-and-hold SOL line; `sim` marks the data as invented. */
+export function BalanceChart({ data, sim = false, benchmark = true }: { data: WindowRun; sim?: boolean; benchmark?: boolean }) {
   const { t, lang } = useStore();
   const [hover, setHover] = useState<number | null>(null);
   const svgRef = useRef<SVGSVGElement>(null);
@@ -32,7 +32,7 @@ export function BalanceChart({ data }: { data: WindowRun }) {
 
   const W = 1000, H = 300, L = 62, R = 14, T = 14, B = 34;
   const t0 = c[0].t, t1 = c[c.length - 1].t;
-  const vals = c.flatMap((p) => [p.bot, p.hold]);
+  const vals = benchmark ? c.flatMap((p) => [p.bot, p.hold]) : c.map((p) => p.bot);
   let lo = Math.min(...vals), hi = Math.max(...vals);
   const pad = (hi - lo) * 0.1 || 1; lo -= pad; hi += pad;
   const X = (tt: number) => L + ((tt - t0) / (t1 - t0 || 1)) * (W - L - R);
@@ -61,9 +61,14 @@ export function BalanceChart({ data }: { data: WindowRun }) {
 
   return (
     <div className="relative">
+      {sim && (
+        <span className="absolute right-0 top-0 z-10 rounded-md border border-amber-400/50 bg-amber-400/15 px-2 py-0.5 text-[11px] font-semibold uppercase tracking-wide text-amber-300">
+          {t("Симуляція · вигадано", "Simulation · invented", "Симуляция · выдумано")}
+        </span>
+      )}
       <div className="mb-2 flex flex-wrap items-center gap-x-5 gap-y-1 text-[12.5px]">
         <span className="inline-flex items-center gap-1.5"><span className="inline-block h-[3px] w-5 rounded bg-violet-strong" />{t("Бот", "The bot", "Бот")}</span>
-        <span className="inline-flex items-center gap-1.5"><span className="inline-block h-0 w-5 border-t-2 border-dashed border-soft" />{t("Купити й тримати SOL", "Buy & hold SOL", "Купить и держать SOL")}</span>
+        {benchmark && <span className="inline-flex items-center gap-1.5"><span className="inline-block h-0 w-5 border-t-2 border-dashed border-soft" />{t("Купити й тримати SOL", "Buy & hold SOL", "Купить и держать SOL")}</span>}
       </div>
 
       <svg ref={svgRef} viewBox={`0 0 ${W} ${H}`} className="w-full touch-none" style={{ height: "auto" }} role="img"
@@ -90,14 +95,14 @@ export function BalanceChart({ data }: { data: WindowRun }) {
         <line x1={L} x2={W - R} y1={Y(data.start)} y2={Y(data.start)} className="text-mute" stroke="currentColor" strokeWidth={1} strokeDasharray="2 3" opacity={0.7} />
         {/* areas + lines */}
         <path d={area} fill="url(#botfill)" className="text-violet-strong" />
-        <path d={line("hold")} fill="none" stroke="currentColor" strokeWidth={1.75} strokeDasharray="4 4" className="text-soft" />
+        {benchmark && <path d={line("hold")} fill="none" stroke="currentColor" strokeWidth={1.75} strokeDasharray="4 4" className="text-soft" />}
         <path d={line("bot")} fill="none" stroke="currentColor" strokeWidth={2.25} className="text-violet-strong" strokeLinejoin="round" />
         {/* hover crosshair */}
         {hp && (
           <g>
             <line x1={X(hp.t)} x2={X(hp.t)} y1={T} y2={H - B} className="text-mute" stroke="currentColor" strokeWidth={1} />
             <circle cx={X(hp.t)} cy={Y(hp.bot)} r={4} className="fill-violet-strong" />
-            <circle cx={X(hp.t)} cy={Y(hp.hold)} r={3} className="fill-soft" />
+            {benchmark && <circle cx={X(hp.t)} cy={Y(hp.hold)} r={3} className="fill-soft" />}
           </g>
         )}
       </svg>
@@ -107,15 +112,15 @@ export function BalanceChart({ data }: { data: WindowRun }) {
           style={{ left: `${(X(hp.t) / W) * 100}%` }}>
           <div className="num mb-1 text-soft">{utcTime(lang, hp.t)}</div>
           <div className="num flex items-center gap-1.5"><span className="inline-block h-[3px] w-3 rounded bg-violet-strong" />{t("Бот", "Bot", "Бот")} <b className="ml-auto">{usd(lang, hp.bot)}</b></div>
-          <div className="num flex items-center gap-1.5"><span className="inline-block h-0 w-3 border-t-2 border-dashed border-soft" />SOL <b className="ml-auto">{usd(lang, hp.hold)}</b></div>
+          {benchmark && <div className="num flex items-center gap-1.5"><span className="inline-block h-0 w-3 border-t-2 border-dashed border-soft" />SOL <b className="ml-auto">{usd(lang, hp.hold)}</b></div>}
         </div>
       )}
     </div>
   );
 }
 
-/** The real list of trades the test made. Positions still open at the window's end are marked. */
-export function Trades({ trades }: { trades: WindowTrade[] }) {
+/** A list of trades. With `sim`, the header is marked as invented figures. */
+export function Trades({ trades, sim = false }: { trades: WindowTrade[]; sim?: boolean }) {
   const { t, lang } = useStore();
   const Th = ({ children, right }: { children: React.ReactNode; right?: boolean }) => (
     <th className={cx("whitespace-nowrap pb-2 pr-4 font-semibold", right && "text-right")}>{children}</th>
@@ -124,6 +129,13 @@ export function Trades({ trades }: { trades: WindowTrade[] }) {
     <div className="overflow-x-auto">
       <table className="w-full min-w-[720px] text-left text-[13px]">
         <thead className="border-b border-line text-[11px] uppercase tracking-wide text-soft">
+          {sim && (
+            <tr>
+              <th colSpan={11} className="pb-1 text-left text-[11px] font-bold uppercase tracking-wide text-amber-300">
+                {t("Симуляція — вигадані угоди, не результат бота", "Simulation — invented trades, not the bot's results", "Симуляция — выдуманные сделки, не результат бота")}
+              </th>
+            </tr>
+          )}
           <tr>
             <Th>{t("Пара", "Pair", "Пара")}</Th>
             <Th>{t("Бік", "Side", "Сторона")}</Th>

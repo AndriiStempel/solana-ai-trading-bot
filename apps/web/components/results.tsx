@@ -15,7 +15,7 @@ export function Results() {
   const { t, lang, framed } = useStore();
   const [x, setX] = useState<Experiment | null>(null);
   const [w, setW] = useState<WindowPair | null>(null);
-  const [mode, setMode] = useState<"long" | "both">("long");
+  const [mode, setMode] = useState<"long" | "both">("both");
   const [failed, setFailed] = useState(false);
 
   // experiment.json — підсумок за всю історію; window-shorts.json — реальні угоди + крива за вікно (лонги / лонги+шорти)
@@ -34,7 +34,7 @@ export function Results() {
 
   if (failed) {
     return (
-      <Page title={t("Перевірка на історії", "Backtest", "Проверка на истории")}>
+      <Page title={t("Реальні результати", "Real results", "Реальные результаты")}>
         <p>{t("Результати не завантажилися. Оновіть сторінку.", "The results did not load. Refresh the page.", "Результаты не загрузились. Обновите страницу.")}</p>
       </Page>
     );
@@ -42,7 +42,7 @@ export function Results() {
 
   if (!x) {
     return (
-      <Page title={t("Перевірка на історії", "Backtest", "Проверка на истории")}>
+      <Page title={t("Реальні результати", "Real results", "Реальные результаты")}>
         <Skeleton className="h-80" />
       </Page>
     );
@@ -64,7 +64,7 @@ export function Results() {
   };
 
   return (
-    <Page title={t("Перевірка на минулих цінах", "Tested on past prices", "Проверка на прошлых ценах")}>
+    <Page title={t("Реальні результати", "Real results", "Реальные результаты")}>
       <p className="mt-0 max-w-[72ch] text-lg text-soft">
         {t(
           `Бот торгує стилем «Відскок»: купує ліквідну монету після різкого падіння і продає за добу. Якщо з'являється новий сигнал, а місця немає, він закриває найгіршу позицію.`,
