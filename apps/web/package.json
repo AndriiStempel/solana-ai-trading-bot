@@ -17,7 +17,8 @@
     "devnet:run": "esbuild scripts/devnet-run.ts --bundle --platform=node --format=esm --packages=external --outfile=dist/devnet-run.mjs --log-level=error && node dist/devnet-run.mjs",
     "crossing": "esbuild scripts/crossing.ts --bundle --platform=node --format=esm --outfile=dist/crossing.mjs --log-level=error && node dist/crossing.mjs",
     "books": "esbuild scripts/books.ts --bundle --platform=node --format=esm --packages=external --outfile=dist/books.mjs --log-level=error && node dist/books.mjs",
-    "experiment": "esbuild scripts/past.ts scripts/experiment.ts --bundle --platform=node --format=esm --outdir=dist --out-extension:.js=.mjs --log-level=error && node dist/past.mjs && node dist/experiment.mjs"
+    "experiment": "esbuild scripts/past.ts scripts/experiment.ts --bundle --platform=node --format=esm --outdir=dist --out-extension:.js=.mjs --log-level=error && node dist/past.mjs && node dist/experiment.mjs",
+    "window": "esbuild scripts/window.ts --bundle --platform=node --format=esm --outfile=dist/window.mjs --log-level=error && node dist/window.mjs"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^1.25.0",
