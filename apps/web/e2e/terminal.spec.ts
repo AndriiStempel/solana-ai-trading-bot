@@ -1,6 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 
-const PAGES = ["/", "/overview", "/terminal", "/fresh", "/account", "/results", "/history", "/settings"];
+const PAGES = ["/", "/overview", "/terminal", "/fresh", "/account", "/results", "/history", "/devnet", "/settings"];
 const phone = (page: Page) => page.viewportSize()!.width < 1100;
 const dialog = (page: Page) => page.getByRole("dialog");
 const amount = (text: string) => Number(text.replace(/[^\d,]/g, "").replace(",", "."));
@@ -375,4 +375,13 @@ test("порівняння ідей: угоди, частка плюсів і м
   await expect(rows.nth(0)).toContainText("45%");
   await expect(rows.nth(0)).toContainText("−4,20%");
   await expect(rows.nth(2)).toContainText("–");
+});
+
+test("тестовий сейф: видно, що мережа відхилила, без гаманця нічого підписати не можна", async ({ page }) => {
+  await page.goto("/devnet");
+  const steps = page.getByRole("listitem");
+  await expect(steps.filter({ hasText: "Чужий гаманець намагався вивести кошти" })).toContainText("відмовлено");
+  await expect(steps.filter({ hasText: "Власник вивів усе" }).getByRole("link")).toHaveAttribute("href", /cluster=devnet$/);
+  await expect(page.getByText("Зі справжніми грошима цей контракт не запущено.")).toBeVisible();
+  await expect(page.getByLabel("Сума в SOL")).toHaveCount(0);
 });

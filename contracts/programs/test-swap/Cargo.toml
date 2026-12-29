@@ -1,0 +1,19 @@
+[package]
+name = "test-swap"
+version = "0.1.0"
+edition = "2021"
+description = "A stand-in for the exchange on the test network. It can also misbehave, so that the vault's checks can be tried."
+
+[lib]
+crate-type = ["cdylib", "lib"]
+name = "test_swap"
+
+[features]
+no-entrypoint = []
+
+[dependencies]
+anchor-lang = "=1.2.2"
+anchor-spl = { version = "=1.2.2", default-features = false, features = ["solana-v3", "token"] }
+
+[lints.rust]
+unexpected_cfgs = { level = "warn", check-cfg = ['cfg(target_os, values("solana"))'] }

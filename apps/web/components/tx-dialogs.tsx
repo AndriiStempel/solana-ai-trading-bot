@@ -126,17 +126,17 @@ function MoneyFlow({ kind, view }: { kind: "deposit" | "withdraw"; view: View })
   );
 }
 
-/** What this site has asked the wallet for. Only the address is ever requested, so there are no other kinds. */
+/** What this site has asked the wallet for. Signatures are asked for only by the test vault, on devnet. */
 function WalletLog() {
   const { t, lang } = useStore();
   const log = walletLog();
   if (!log.length) return null;
-  const what = { connect: t("запит адреси", "address request", "запрос адреса"), reconnect: t("повторне підключення без вікна", "reconnect without a window", "повторное подключение без окна"), disconnect: t("відключення", "disconnect", "отключение") };
+  const what = { connect: t("запит адреси", "address request", "запрос адреса"), reconnect: t("повторне підключення без вікна", "reconnect without a window", "повторное подключение без окна"), disconnect: t("відключення", "disconnect", "отключение"), sign: t("підпис у тестовій мережі", "signature on the test network", "подпись в тестовой сети") };
   return (
     <details className="mt-4 border-t border-line pt-2">
       <summary className="flex min-h-10 items-center font-semibold text-soft">{t(`Журнал запитів до гаманця: ${log.length}`, `Wallet request log: ${log.length}`, `Журнал запросов к кошельку: ${log.length}`)}</summary>
       <ul className="num thin-bar m-0 max-h-48 list-none divide-y divide-line overflow-y-auto p-0 text-[15px]">{log.map((x, i) => <li key={i} className="flex justify-between gap-3 py-1.5"><span><span className="text-mute">{dateTime(lang, x.t)}</span> {x.wallet}: {what[x.kind]}</span><span className={x.ok ? "text-gain" : "text-loss"}>{x.ok ? t("дозволено", "allowed", "разрешено") : t("відхилено", "declined", "отклонено")}</span></li>)}</ul>
-      <p className="mb-0 text-sm text-mute">{t("Журнал зберігається лише у вашому браузері. Запитів на підпис сайт не надсилає.", "The log stays in your browser. The site sends no signature requests.", "Журнал хранится только в вашем браузере. Запросов на подпись сайт не отправляет.")}</p>
+      <p className="mb-0 text-sm text-mute">{t("Журнал зберігається лише у вашому браузері. Підпис сайт просить лише для тестової мережі.", "The log stays in your browser. The site asks for signatures on the test network only.", "Журнал хранится только в вашем браузере. Подпись сайт просит только для тестовой сети.")}</p>
     </details>
   );
 }
@@ -147,7 +147,7 @@ function Promises() {
   return (
     <ul className="m-0 mb-5 grid list-none gap-3 p-0">
       {([[Eye, "text-gain", t("Сайт побачить адресу й публічний баланс", "The site will see your address and public balance", "Сайт увидит адрес и публичный баланс"), t("Щоб показати їх поруч із віртуальним рахунком.", "To show them next to the virtual account.", "Чтобы показать их рядом с виртуальным счётом.")],
-        [Lock, "text-peach", t("Витратити ваші кошти сайт не може", "The site cannot spend your funds", "Потратить ваши средства сайт не может"), t("Бот торгує лише віртуальними грошима, запитів на підпис немає.", "The bot trades virtual money only, and there are no signature requests.", "Бот торгует только виртуальными деньгами, запросов на подпись нет.")],
+        [Lock, "text-peach", t("Витратити ваші кошти сайт не може", "The site cannot spend your funds", "Потратить ваши средства сайт не может"), t("Бот торгує лише віртуальними грошима. Підпис потрібен тільки для тестового сейфа в devnet.", "The bot trades virtual money only. A signature is needed only for the test vault on devnet.", "Бот торгует только виртуальными деньгами. Подпись нужна только для тестового сейфа в devnet.")],
         [ShieldCheck, "text-violet", t("Seed-фразу не вводьте ніде", "Never type your seed phrase anywhere", "Никуда не вводите seed-фразу"), t("Ми ніколи не просимо ні її, ні приватний ключ.", "We never ask for it or for a private key.", "Мы никогда не просим ни её, ни приватный ключ.")]] as const).map(([Icon, color, name, note]) => <li key={name} className="flex gap-3"><Icon size={22} className={cx("mt-0.5 shrink-0", color)} aria-hidden /><span><b className="block leading-snug">{name}</b><span className="text-[15px] text-soft">{note}</span></span></li>)}
     </ul>
   );
@@ -166,7 +166,7 @@ function WalletBody() {
       <>
         <Rows rows={[{ label: linked.wallet.name, value: <span title={address}>{short(address)}</span> }, { label: "SOL", value: balance ? num(lang, balance.SOL, 6) : failed ? "–" : "…" }, { label: "USDC", value: balance ? num(lang, balance.USDC, 2) : failed ? "–" : "…" }]} />
         {failed && <p className="text-warn">{t("Мережа Solana не відповіла, баланс невідомий. Для стабільної роботи задайте свій SOLANA_RPC_URL.", "The Solana network did not answer, so the balance is unknown. Set your own SOLANA_RPC_URL for reliable access.", "Сеть Solana не ответила, баланс неизвестен. Для стабильной работы задайте свой SOLANA_RPC_URL.")}</p>}
-        <p className="text-soft">{t("Справжній баланс у mainnet, лише перегляд. Бот до цих коштів не має доступу, а сайт не просить підписів.", "The real mainnet balance, view only. The bot cannot reach these funds and the site asks for no signatures.", "Настоящий баланс в mainnet, только просмотр. У бота нет доступа к этим средствам, а сайт не просит подписей.")}</p>
+        <p className="text-soft">{t("Справжній баланс у mainnet, лише перегляд. Бот до цих коштів не має доступу, а сайт не просить нічого підписувати в mainnet.", "The real mainnet balance, view only. The bot cannot reach these funds and the site asks you to sign nothing on mainnet.", "Настоящий баланс в mainnet, только просмотр. У бота нет доступа к этим средствам, а сайт не просит ничего подписывать в mainnet.")}</p>
         <a className="flex min-h-10 items-center gap-2 text-violet" href={`https://solscan.io/account/${address}`} target="_blank" rel="noreferrer">{t("Відкрити в Solscan", "Open in Solscan", "Открыть в Solscan")}<ExternalLink size={16} aria-hidden /></a>
         <div className="mt-3 grid grid-cols-2 gap-3"><Button look="quiet" onClick={refreshBalance}>{t("Оновити баланс", "Refresh balance", "Обновить баланс")}</Button><Button look="danger" onClick={unlink}>{t("Відключити", "Disconnect", "Отключить")}</Button></div>
         <Button className="mt-3 w-full" onClick={() => setPanel(null)}>{t("Готово", "Done", "Готово")}</Button>

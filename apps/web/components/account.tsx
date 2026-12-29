@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { num, signedPct, signedUsd, usd } from "@/lib/format";
 import { useStore } from "./providers";
 import { Positions } from "./lists";
@@ -40,6 +41,7 @@ export function Account() {
             <h2 className="m-0 mb-1 text-lg">{t("Справжній гаманець", "Real wallet", "Настоящий кошелёк")}</h2>
             <p className="mt-1 text-soft">{linked ? t("Підключено для перегляду. Бот до нього доступу не має.", "Connected for viewing. The bot has no access to it.", "Подключён для просмотра. У бота нет к нему доступа.") : t("Підключіть Phantom, щоб бачити адресу й баланс. Торгівля лишається віртуальною.", "Connect Phantom to see your address and balance. Trading stays virtual.", "Подключите Phantom, чтобы видеть адрес и баланс. Торговля остаётся виртуальной.")}</p>
             <Button look="quiet" onClick={() => setPanel("wallet")}>{linked ? t("Показати баланс", "Show balance", "Показать баланс") : t("Підключити гаманець", "Connect wallet", "Подключить кошелёк")}</Button>
+            <p className="mb-0 mt-4 text-soft">{t("Контракт сейфа вже працює в тестовій мережі.", "The vault contract already runs on the test network.", "Контракт сейфа уже работает в тестовой сети.")} <Link href="/devnet">{t("Відкрити тестовий сейф", "Open the test vault", "Открыть тестовый сейф")}</Link></p>
           </div>
         </section>
       </div>

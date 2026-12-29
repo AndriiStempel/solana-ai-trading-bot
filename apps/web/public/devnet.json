@@ -1,0 +1,82 @@
+{
+ "t": 1798544357946,
+ "program": "2QMHhMJDL7RFhDjVwWynYS7JDqjL8V85u4uCW2KnrGs6",
+ "price": 59.3706194,
+ "steps": [
+  {
+   "step": "create_vault",
+   "ok": true,
+   "sig": "djBm23wZdvFGhN2mKNeQbN7CorMgY6oMhGZqE3hoZSCur6d7QHZZpkLqNT4XtSkLKLH8kyCW9wJXdi3LG2NS38K"
+  },
+  {
+   "step": "deposit",
+   "ok": true,
+   "sig": "2bcGu7zxMywRNynfQpmM3XqYGBQ53n7dwQSjk6o1hY7k5jeWqGidY9xUV6zyGB7acojtKnjJZqGJHFTkQZbfHSyn"
+  },
+  {
+   "step": "set_limits",
+   "ok": true,
+   "sig": "5ZHZkAWPR8nQynPtXZ3Nwc1u68bxPeu4v5UgpXbX5KiCVSm7H4aySP18mYpS7iLNws5mpmzYPQhc2ECuHp4xvju4"
+  },
+  {
+   "step": "start_bot",
+   "ok": true,
+   "sig": "cCjnxKE9LuNTfAwem9AKfmAAz7Wi1VAqPJ2vvp87UVHnekvMscukJXv3Qr1uakkN6gUM4gHPvnT4NQov6m6UoSX"
+  },
+  {
+   "step": "sell",
+   "ok": true,
+   "sig": "5Mau4C2VTQ1d4n4BSuiBvUaBo8JW2TN4ESb3yDTbqFcXUMvW2EiELkWgfEGRxe8pJRGGASKP31RYKKFbUBJpyM9X"
+  },
+  {
+   "step": "buy",
+   "ok": true,
+   "sig": "4LY68B4sKu1pqFXbnRg3s2ijjairRQBTxL7wXFEr68PKwW87ePmkpfcugcXjpQdKN3spm2MJLNx7YLXp2FC3oy9i"
+  },
+  {
+   "step": "trade_over_limit",
+   "ok": true,
+   "refused": "TradeTooBig"
+  },
+  {
+   "step": "bad_price",
+   "ok": true,
+   "refused": "BadPrice"
+  },
+  {
+   "step": "stranger_trades",
+   "ok": true,
+   "refused": "BotNotAllowed"
+  },
+  {
+   "step": "stranger_withdraws",
+   "ok": true,
+   "refused": "ConstraintSeeds"
+  },
+  {
+   "step": "bot_withdraws",
+   "ok": true,
+   "refused": "ConstraintSeeds"
+  },
+  {
+   "step": "stop_bot",
+   "ok": true,
+   "sig": "4MYBKHR8yE4PUAt1akPKJYVGaf1Y674481VMCeveATmcrKM2XK6jFETtiEwgB1YZ9fS1LXyGngtqWgMt1tFR21gE"
+  },
+  {
+   "step": "trade_after_stop",
+   "ok": true,
+   "refused": "BotNotAllowed"
+  },
+  {
+   "step": "withdraw",
+   "ok": true,
+   "sig": "2Bs9S2XnpPTd6AMJP4uvt8mSstutiLsVa8fngQcxYpQmRKNaVCo77ry3Nr4jMKXxb7uXgF62K1wMopgg4KmEwAJk"
+  },
+  {
+   "step": "close_vault",
+   "ok": true,
+   "sig": "3UEdP8Uetqa9KTF38QcLd5Js2mBqH5rMkKMiqRCS1NpcanmjGKGcYpyzM3916LWb9eQnhNQadc4cZCvanffXGZt8"
+  }
+ ]
+}

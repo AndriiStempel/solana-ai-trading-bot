@@ -2,8 +2,8 @@ import { getWallets } from "@wallet-standard/app";
 import type { Wallet } from "@wallet-standard/base";
 
 /**
- * Connects a real wallet for viewing. The app asks only for the address: there is no call here that
- * could request a signature, and none that could see a seed phrase.
+ * Connects a real wallet for viewing: only the address is asked for here, and nothing could see a seed phrase.
+ * Signatures are requested in one place only, lib/vault/devnet.ts, and only for the test network.
  */
 type ConnectFeature = { connect(input?: { silent?: boolean }): Promise<{ accounts: readonly { address: string }[] }> };
 type DisconnectFeature = { disconnect(): Promise<void> };
@@ -21,7 +21,7 @@ export const onWallets = (fn: () => void) => {
 };
 
 /** Every request this site makes to a wallet, kept only in this browser. */
-export type Asked = { t: number; wallet: string; kind: "connect" | "reconnect" | "disconnect"; ok: boolean };
+export type Asked = { t: number; wallet: string; kind: "connect" | "reconnect" | "disconnect" | "sign"; ok: boolean };
 const LOG = "tradbot-wallet-log-v1";
 export function walletLog(): Asked[] {
   try {
@@ -31,7 +31,7 @@ export function walletLog(): Asked[] {
     return [];
   }
 }
-async function logged<R>(w: Wallet, kind: Asked["kind"], run: () => Promise<R>, ok: (r: R) => boolean = () => true): Promise<R> {
+export async function logged<R>(w: Wallet, kind: Asked["kind"], run: () => Promise<R>, ok: (r: R) => boolean = () => true): Promise<R> {
   const note = (good: boolean) => {
     try {
       localStorage.setItem(LOG, JSON.stringify([{ t: Date.now(), wallet: w.name.slice(0, 40), kind, ok: good }, ...walletLog()].slice(0, 30)));

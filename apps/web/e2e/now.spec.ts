@@ -188,3 +188,22 @@ test("наживо: типовий стиль сам купує після рі�
   await begin(page, "8000");
   await expect.poll(async () => (await saved(page)).positions.find((p) => p.mint === fallen)?.strategy, { timeout: 40_000 }).toBe("rebound");
 });
+
+test("ордербук: справжні заявки біля ціни, далекі не показано", async ({ page, context }) => {
+  await page.addInitScript(() => localStorage.setItem("tradbot-prefs-v3", '{"source":"live","language":"uk"}'));
+  await page.clock.install({ time: T + MIN });
+  await play(context, { now: T, bars: history(T), price: (m) => rec.quotePrice(m, T) });
+  await context.route("**/api/books?*", (r) => {
+    const p = rec.quotePrice(new URL(r.request().url()).searchParams.get("mint")!, T)!;
+    return r.fulfill({ json: { t: T, venues: ["Manifest", "Phoenix"], bids: [{ price: p * 0.99, size: 200 / p, venue: "Manifest" }, { price: p * 0.5, size: 9e5 / p, venue: "Phoenix" }], asks: [{ price: p * 1.01, size: 300 / p, venue: "Manifest" }] } });
+  });
+  await page.goto("/terminal");
+  await expect(page.getByRole("dialog")).toBeVisible();
+  await page.keyboard.press("Escape");
+  if (page.viewportSize()!.width < 1100) await page.locator("nav").getByText("Бот", { exact: true }).last().click();
+  await page.getByText("Ордербук", { exact: true }).click();
+  await expect(page.getByRole("list", { name: "Заявки на купівлю" }).getByRole("listitem")).toHaveCount(1);
+  await expect(page.getByRole("list", { name: "Заявки на продаж" })).toContainText("Manifest");
+  await expect(page.getByText("Phoenix: заявки є, але далеко від ціни.")).toBeVisible();
+  await expect(page.getByText("OpenBook: для цієї пари заявок немає.")).toBeVisible();
+});

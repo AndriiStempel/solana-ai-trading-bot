@@ -13,6 +13,7 @@ import { reasons } from "@/lib/terminal/signals";
 import { structure } from "@/lib/terminal/structure";
 import { blockText, phaseText, reasonText, regimeText } from "@/lib/terminal/text";
 import type { Row } from "@/lib/terminal/world";
+import { BookView } from "./book";
 import { Chart, type Tools } from "./chart";
 import { Core } from "./core";
 import { TimeChart } from "./equity";
@@ -111,7 +112,6 @@ function DepthView({ row }: { row: Row }) {
         <div className="mt-1 flex h-1.5 gap-0.5" aria-hidden><span className="rounded-full bg-gain" style={{ width: `${share * 100}%` }} /><span className="flex-1 rounded-full bg-loss" /></div>
         <label className="mt-3 flex items-center justify-between gap-3"><span className="text-soft">{t("Вплив угоди на", "Impact of a trade of", "Влияние сделки на")}</span><select id="impact" value={size} onChange={(e) => setSize(Number(e.target.value))} className="h-10 rounded-md bg-raised px-2 text-base">{[100, 1_000, 5_000, 10_000].map((n) => <option key={n} value={n}>{usd(lang, n, 0)}</option>)}</select></label>
         <p className="m-0 mt-1 flex justify-between"><span>{t("купівля", "buy", "покупка")} <b>{signedPct(lang, impact(d, "buy", size, row.liq))}</b></span><span>{t("продаж", "sell", "продажа")} <b>{signedPct(lang, -impact(d, "sell", size, row.liq))}</b></span></p>
-        <p className="mb-0 text-sm text-mute">{t("Великі заявки можна побачити лише в справжньому ордербуку. Його ще не підключено.", "Large orders are visible only in a real order book, which is not connected yet.", "Крупные заявки видны только в настоящем ордербуке. Он пока не подключён.")}</p>
       </div>
     </div>
   );
@@ -258,7 +258,7 @@ export function Terminal() {
   const { t, view, pick, tab, radar } = useStore();
   const box = useRef<HTMLDivElement>(null);
   const panels = usePanels(box);
-  const [side, setSide] = useState<"depth" | "tape">("depth");
+  const [side, setSide] = useState<"depth" | "book" | "tape">("depth");
   const row = view!.rows.find((r) => r.mint === pick) ?? view!.rows[0];
   const on = (x: PhoneTab) => (tab === x ? "flex" : "hidden");
   /* A folded panel leaves the page for the keyboard and screen readers too. */
@@ -279,8 +279,8 @@ export function Terminal() {
             {!radar && <Core className="h-[270px] shrink-0 wide:h-[var(--core)]" />}
             {!radar && <Divider panels={panels} panel="core" label={t("Висота ядра", "Height of the core", "Высота ядра")} className="mb-3" />}
             <Mind view={view!} row={row} />
-            <Tabs className="shrink-0 border-y border-line px-2" label={t("Глибина та угоди", "Depth and trades", "Глубина и сделки")} value={side} onChange={setSide} items={[["depth", t("Розрахункова глибина", "Estimated depth", "Расчётная глубина")], ["tape", t("Стрічка", "Tape", "Лента")]]} />
-            <div className="shrink-0">{side === "depth" ? <DepthView row={row} /> : <Tape row={row} />}</div>
+            <Tabs className="shrink-0 border-y border-line px-2" label={t("Глибина та угоди", "Depth and trades", "Глубина и сделки")} value={side === "book" && view!.mode !== "live" ? "depth" : side} onChange={setSide} items={[["depth", t("Глибина", "Depth", "Глубина")], ...(view!.mode === "live" ? [["book", t("Ордербук", "Order book", "Ордербук")] as ["book", string]] : []), ["tape", t("Стрічка", "Tape", "Лента")]]} />
+            <div className="shrink-0">{side === "tape" ? <Tape row={row} /> : side === "book" && view!.mode === "live" ? <BookView mint={row.mint} now={row.price} /> : <DepthView row={row} />}</div>
           </aside>
         </>
       )}
