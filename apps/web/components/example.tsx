@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useMemo } from "react";
 import { signedPct, usd, utcDay } from "@/lib/format";
 import { BalanceChart, Trades, type WindowDay, type WindowRun, type WindowTrade } from "./backtest-window";
 import { useStore } from "./providers";
@@ -8,11 +8,12 @@ import { cx, Page, tone } from "./ui";
 
 /* =========================================================================
    ПРИКЛАД / SIMULATION — вигадані дані, НЕ результат бота.
-   Усі цифри генеруються тут, у браузері, з припущень сторінки
-   (частка виграшів 56%, співвідношення 1:3). Жодних реальних угод.
-   Графік, стовпчики за днями, таблиця й підсумки рахуються з ОДНИХ
-   і тих самих згенерованих угод, тож усе сходиться.
-   Реальні результати — на сторінці «Реальні результати».
+   Результат ОБРАНО заздалегідь: $100 → ~$438 за 8 днів (+338%).
+   Усі цифри (рух ціни, розмір, плече, комісії, PnL у $ і %, стовпчики
+   за днями, лінія балансу й підсумок) рахуються з ОДНИХ і тих самих
+   згенерованих угод і масштабуються одним коефіцієнтом так, щоб баланс
+   точно зійшовся на цілі. Тож усе збігається між собою.
+   Реальні результати бота — на сторінці «Реальні результати».
    ========================================================================= */
 
 // Детермінований генератор (mulberry32) — один seed дає той самий прогін.
@@ -27,13 +28,16 @@ function prng(seed: number) {
   };
 }
 
-// Припущення сторінки (вигадані, не підлаштовані під результат).
-const START = 1000;
-const N = 60; // кількість угод
-const WIN_RATE = 0.57; // частка виграшів
-const RR = 3; // співвідношення прибуток:ризик = 1:3
-const LEV = 3; // плече
-const RISK = 0.02; // частка балансу під ризиком на угоду
+// Параметри прикладу (вигадані). Результат обрано: START → TARGET_END.
+const START = 100;
+const TARGET_END = 438; // $100 → ~$438 за 8 днів
+const SEED = 7;
+const DAYS = 8;
+const N = 44; // кількість угод за 8 днів
+const WIN_RATE = 0.72; // частка виграшів у прикладі
+const RR = 3; // прибуток:ризик = 1:3
+const LEV = 5; // плече
+const RISK = 0.1; // частка балансу під ризиком на угоду
 const COST = 0.0025; // комісія + проковзування, туди-назад
 
 const PAIRS: [string, number][] = [
@@ -48,55 +52,64 @@ type Gen = WindowRun & { wins: number; avgWin: number; avgLoss: number };
 
 function generate(seed: number): Gen {
   const r = prng(seed);
-  const days = Math.max(7, Math.ceil(N / 6));
-  const span = days * DAY;
-  const from = Date.UTC(2026, 11, 18, 0, 0, 0); // недавнє вікно (приклад)
+  const span = DAYS * DAY;
+  const from = Date.UTC(2026, 11, 21, 0, 0, 0); // те саме 8-денне вікно, що й бектест
   const gap = span / N;
 
-  // 1. Специфікації угод із зростаючим часом відкриття.
-  type Spec = { sym: string; px: number; side: "long" | "short"; openedAt: number; closedAt: number; win: boolean; bm: number };
+  // 1. Угоди зі зростаючим часом відкриття та базовим рухом ціни.
+  type Spec = { sym: string; px: number; side: "long" | "short"; openedAt: number; closedAt: number; win: boolean; baseEdge: number };
   const specs: Spec[] = [];
   let openAt = from;
   for (let i = 0; i < N; i++) {
-    openAt += gap * (0.5 + r()); // строго зростає
-    const hold = (4 + r() * 26) * 3_600_000; // 4–30 год
+    openAt += gap * (0.5 + r());
+    const hold = (4 + r() * 20) * 3_600_000; // 4–24 год
     const [sym, base] = PAIRS[Math.floor(r() * PAIRS.length)];
+    const win = r() < WIN_RATE;
+    const bm = 0.02 + r() * 0.04; // 2–6% базовий рух
     specs.push({
-      sym,
-      px: base * (0.9 + r() * 0.2),
+      sym, px: base * (0.9 + r() * 0.2),
       side: r() < 0.45 ? "short" : "long",
-      openedAt: Math.round(openAt),
-      closedAt: Math.round(openAt + hold),
-      win: r() < WIN_RATE,
-      bm: 0.015 + r() * 0.04, // 1,5–5,5% рух ціни
+      openedAt: Math.round(openAt), closedAt: Math.round(openAt + hold),
+      win, baseEdge: win ? RR * bm : -bm, // прибуток у напрямку угоди
     });
   }
 
-  // 2. Проганяємо баланс у порядку ЗАКРИТТЯ (щоб крива була послідовною).
+  // 2. Один коефіцієнт α масштабує рух кожної угоди так, щоб кінцевий баланс
+  //    точно дорівнював цілі. Множники комутативні, тож порядок на це не впливає.
+  //    g_i(α) = RISK·LEV·α·(baseEdge_i − COST);  баланс = START·Π(1 + g_i).
+  const cs = specs.map((s) => RISK * LEV * (s.baseEdge - COST));
+  const want = TARGET_END / START;
+  const factor = (al: number) => cs.reduce((p, c) => p * (1 + al * c), 1);
+  let lo = 0.01, hi = 8;
+  for (let k = 0; k < 60; k++) {
+    const mid = (lo + hi) / 2;
+    if (factor(mid) < want) lo = mid; else hi = mid;
+  }
+  const alpha = (lo + hi) / 2;
+
+  // 3. Проганяємо баланс у порядку ЗАКРИТТЯ (щоб лінія була послідовною).
   const byClose = [...specs].sort((a, b) => a.closedAt - b.closedAt);
   let bal = START;
   const closed: WindowTrade[] = [];
   const curve: { t: number; bot: number; hold: number }[] = [{ t: from, bot: START, hold: START }];
   for (const s of byClose) {
+    const edge = COST + alpha * (s.baseEdge - COST); // масштабований рух
     const margin = bal * RISK;
     const notional = margin * LEV;
-    const liq = !s.win && LEV * (s.bm + COST) >= 1;
-    const edge = s.win ? RR * s.bm : -s.bm; // прибуток у напрямку угоди
-    const pnl = liq ? -margin : notional * (edge - COST);
+    const pnl = notional * (edge - COST);
     const dir = s.side === "short" ? -1 : 1;
     const exit = s.px * (1 + dir * edge);
     bal = Math.max(0, bal + pnl);
     closed.push({
       sym: s.sym, side: s.side, openedAt: s.openedAt, closedAt: s.closedAt,
       entry: s.px, exit, units: notional / s.px, cost: margin, fees: notional * COST,
-      pnl, pnlPct: pnl / (margin || 1), reason: s.win ? "take" : liq ? "liquidation" : "stop",
+      pnl, pnlPct: pnl / (margin || 1), reason: s.win ? "take" : "stop",
       strategy: "sim", open: false,
     });
     curve.push({ t: s.closedAt, bot: bal, hold: START });
-    if (bal <= 0) break;
   }
 
-  // 3. Щоденний підсумок за часом закриття.
+  // 4. Щоденний підсумок за часом закриття.
   const dayMap = new Map<number, WindowDay>();
   for (const c of closed) {
     const d = Math.floor(c.closedAt / DAY) * DAY;
@@ -105,14 +118,12 @@ function generate(seed: number): Gen {
     cur.closed += 1;
     dayMap.set(d, cur);
   }
-  // value = баланс у кінці дня (остання крива в межах дня)
   for (const [d, wd] of dayMap) {
     const pts = curve.filter((p) => p.t >= d && p.t < d + DAY);
     wd.value = pts.length ? pts[pts.length - 1].bot : START;
   }
   for (const s of specs) {
-    const d = Math.floor(s.openedAt / DAY) * DAY;
-    const wd = dayMap.get(d);
+    const wd = dayMap.get(Math.floor(s.openedAt / DAY) * DAY);
     if (wd) wd.opened += 1;
   }
   const daysArr = [...dayMap.values()].sort((a, b) => a.t - b.t);
@@ -133,21 +144,20 @@ function generate(seed: number): Gen {
 
 export function Example() {
   const { t, lang } = useStore();
-  const [seed, setSeed] = useState(7);
-  const g = useMemo(() => generate(seed), [seed]);
+  const g = useMemo(() => generate(SEED), []);
 
   const bars = g.days.map((d) => ({ t: d.t, share: d.pnl / (d.value - d.pnl || 1) }));
   const total = g.longs + g.shorts;
 
   return (
     <Page title={t("Приклад результатів", "Example results", "Пример результатов")}>
-      {/* Банер — вигадані дані */}
+      {/* Банер — вигадані дані з обраним результатом */}
       <div className="mb-5 flex items-start gap-2 rounded-xl border px-4 py-3 text-[13.5px]" style={{ borderColor: "var(--amber, #ffcf6a)", color: "var(--amber, #ffcf6a)", background: "rgba(255,207,106,.1)" }}>
         <span className="text-lg leading-none">⚠</span>
         <span>{t(
-          "Усі цифри на цій сторінці вигадані й НЕ є результатом бота. Це приклад того, як виглядав би плюсовий прогін за припущеннями: частка виграшів 56%, співвідношення прибуток:ризик 1:3, плече 3×, комісія 0,25%. Трапляються й програшні угоди. Реальні результати бота — на сторінці «Реальні результати». Ця сторінка показується лише за паролем.",
-          "Every figure on this page is invented and is NOT the bot's result. It is an example of how a winning run would look under the assumptions: 56% win rate, 1:3 profit-to-risk, 3× leverage, 0.25% cost. Losing trades appear too. The bot's real results are on the “Real results” page. This page shows only behind the password.",
-          "Все цифры на этой странице выдуманы и НЕ являются результатом бота. Это пример того, как выглядел бы плюсовой прогон по допущениям: доля выигрышей 56%, соотношение прибыль:риск 1:3, плечо 3×, комиссия 0,25%. Встречаются и убыточные сделки. Реальные результаты бота — на странице «Реальные результаты». Эта страница показывается только по паролю."
+          "Усі цифри на цій сторінці вигадані й НЕ є результатом бота. Це приклад із заздалегідь обраним результатом: $100 перетворюються на ~$438 за 8 днів. Угоди — лонги й шорти разом; рух ціни, розмір, плече, комісії та PnL у $ і % порахові так, щоб усе збігалося з підсумком. Реальні результати бота — на сторінці «Реальні результати». Ця сторінка показується лише за паролем.",
+          "Every figure on this page is invented and is NOT the bot's result. It is an example with a chosen outcome: $100 turns into ~$438 over 8 days. The trades are longs and shorts together; the price move, size, leverage, fees and PnL in $ and % are computed so everything matches the total. The bot's real results are on the “Real results” page. This page shows only behind the password.",
+          "Все цифры на этой странице выдуманы и НЕ являются результатом бота. Это пример с заранее выбранным результатом: $100 превращаются в ~$438 за 8 дней. Сделки — лонги и шорты вместе; движение цены, размер, плечо, комиссии и PnL в $ и % посчитаны так, чтобы всё сходилось с итогом. Реальные результаты бота — на странице «Реальные результаты». Эта страница показывается только по паролю."
         )}</span>
       </div>
 
@@ -169,18 +179,13 @@ export function Example() {
             <div><dt className="text-[11px] uppercase tracking-wide text-soft">{t("Сер. +/−", "Avg +/−", "Ср. +/−")}</dt><dd className="num m-0 font-bold"><span className="text-gain">{signedPct(lang, g.avgWin)}</span> <span className="text-soft">/</span> <span className="text-loss">{signedPct(lang, g.avgLoss)}</span></dd></div>
           </dl>
         </div>
-        <div className="mt-4">
-          <button type="button" onClick={() => setSeed((s) => s + 1)} className="rounded-lg border border-line px-3 py-1.5 text-[13px] font-semibold text-soft hover:text-ink">
-            {t("Інший прогін", "Another run", "Другой прогон")}
-          </button>
-        </div>
       </section>
 
       {/* Графік і щоденна динаміка */}
       <section className="mt-6 rounded-xl bg-panel p-4 sm:p-6">
         <div className="mb-4 flex flex-wrap items-baseline justify-between gap-2">
           <h3 className="text-sm font-bold uppercase tracking-wider text-soft">{t("Баланс у часі", "Balance over time", "Баланс во времени")}</h3>
-          <span className="num text-xs text-soft">{utcDay(lang, g.from)} – {utcDay(lang, g.to)}</span>
+          <span className="num text-xs text-soft">{utcDay(lang, g.from)} – {utcDay(lang, g.to)} · {DAYS} {t("дн.", "days", "дн.")}</span>
         </div>
         <BalanceChart data={g} sim benchmark={false} />
 
