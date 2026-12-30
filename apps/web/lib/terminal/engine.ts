@@ -1,5 +1,6 @@
 import { NETWORK_FEE_USD } from "./fills";
 import { DRAWDOWN, LOSER, MIN_EDGE, RULES, SHORT_BORROW_PER_HOUR, type Rules } from "./rules";
+import { scanSize } from "./scan";
 import type { Features, ReasonCode, Regime } from "./signals";
 import type { Block, Candle, Kind } from "./types";
 
@@ -12,9 +13,10 @@ const DAY = 24 * HOUR;
 
 /**
  * rebound: buys liquid coins after a sharp fall and sells a day later.
+ * scan: goes from coin to coin without a pause and trades with the size, target and stop the person has set.
  * careful: follows strong trends. bold: the same on weaker signals and also while SOL falls, without the rest after losses.
  */
-export type Style = "rebound" | "careful" | "bold";
+export type Style = "scan" | "rebound" | "careful" | "bold";
 export type Limits = {
   maxTradeUsd: number;
   maxPositions: number;
@@ -31,19 +33,25 @@ export type Limits = {
   /** Open positions of one kind, such as memecoins. */
   maxPerKind: number;
   maxTradesPerDay: number;
+  /** Scanner style only: share of the account in one trade, distance to the target and to the stop, all in percent. */
+  positionPct: number;
+  takePct: number;
+  stopPct: number;
   /** Also buy the lower edge of a sideways market. Off by default: these trades lost money in every test, though the total was not always better without them. */
   sideways: boolean;
   style: Style;
 };
 export type NumericLimit = Exclude<keyof Limits, "sideways" | "style">;
 /** The limits every test up to 28 December 2026 ran with. */
-export const SIX_LIMITS: Limits = { maxTradeUsd: 1_000, maxPositions: 6, maxDailyLossUsd: 300, maxSlippagePct: 0.6, minLiquidityUsd: 100_000, maxHoldHours: 24, lossStreak: 4, riskPct: 1, maxOpenRiskPct: 5, maxPerKind: 3, maxTradesPerDay: 8, sideways: false, style: "careful" };
+export const SIX_LIMITS: Limits = { maxTradeUsd: 1_000, maxPositions: 6, maxDailyLossUsd: 300, maxSlippagePct: 0.6, minLiquidityUsd: 100_000, maxHoldHours: 24, lossStreak: 4, riskPct: 1, maxOpenRiskPct: 5, maxPerKind: 3, maxTradesPerDay: 8, positionPct: 10, takePct: 4, stopPct: 2, sideways: false, style: "careful" };
 /** Three times the positions at about a third of the risk each, so the total that can be lost at the stops stays 5%. */
 export const DEFAULT_LIMITS: Limits = { ...SIX_LIMITS, maxPositions: 18, riskPct: 0.3, maxPerKind: 9, maxTradesPerDay: 24, lossStreak: 10 };
 export const BOLD_LIMITS: Limits = { ...DEFAULT_LIMITS, style: "bold", maxTradesPerDay: 48 };
 /** What a new account starts with. Few trades of about a tenth of the account each; the total risk stays 5%. */
 export const REBOUND_LIMITS: Limits = { ...DEFAULT_LIMITS, style: "rebound", maxPositions: 5, maxPerKind: 5, riskPct: 1 };
-export const PRESET: Record<Style, Limits> = { rebound: REBOUND_LIMITS, careful: DEFAULT_LIMITS, bold: BOLD_LIMITS };
+/** Few limits besides the ones the person sets: size, target, stop and the number of positions. */
+export const SCAN_LIMITS: Limits = { ...DEFAULT_LIMITS, style: "scan", maxPositions: 6, maxPerKind: 6, maxTradeUsd: 100_000, maxTradesPerDay: 100 };
+export const PRESET: Record<Style, Limits> = { scan: SCAN_LIMITS, rebound: REBOUND_LIMITS, careful: DEFAULT_LIMITS, bold: BOLD_LIMITS };
 /** Switches the style. Limits the person has set themselves stay; the others follow the style. */
 export function styled(l: Limits, style: Style): Limits {
   const [from, to] = [PRESET[l.style], PRESET[style]];
@@ -51,18 +59,20 @@ export function styled(l: Limits, style: Style): Limits {
   return { ...l, ...own, style };
 }
 export const LIMIT_RANGE: Record<NumericLimit, [number, number]> = {
-  maxTradeUsd: [10, 5_000], maxPositions: [1, 30], maxDailyLossUsd: [5, 5_000], maxSlippagePct: [0.1, 3], minLiquidityUsd: [20_000, 5_000_000], maxHoldHours: [1, 168], lossStreak: [2, 10], riskPct: [0.1, 3], maxOpenRiskPct: [0.5, 5], maxPerKind: [1, 30], maxTradesPerDay: [1, 50],
+  maxTradeUsd: [10, 100_000], maxPositions: [1, 30], maxDailyLossUsd: [5, 10_000], maxSlippagePct: [0.1, 3], minLiquidityUsd: [20_000, 5_000_000], maxHoldHours: [1, 168], lossStreak: [2, 10], riskPct: [0.1, 3], maxOpenRiskPct: [0.5, 5], maxPerKind: [1, 30], maxTradesPerDay: [1, 200], positionPct: [1, 100], takePct: [0.5, 500], stopPct: [0.5, 50],
 };
 export const validLimits = (l: Limits) => typeof l.sideways === "boolean" && l.style in PRESET && (Object.keys(LIMIT_RANGE) as NumericLimit[]).every((k) => Number.isFinite(l[k]) && l[k] >= LIMIT_RANGE[k][0] && l[k] <= LIMIT_RANGE[k][1]);
 
 export const PAUSE_MS = 6 * HOUR;
 /** A pair just closed is left alone for a while, so one choppy chart cannot eat the account. */
 export const REENTRY_MS = 3 * HOUR;
+/** The same for the scanner, which trades on shorter moves. */
+export const COOLDOWN_MS = HOUR / 4;
 export const MIN_CONFIDENCE = 0.55;
 export const MIN_REWARD_RISK = 1.2;
 export const STALE_MS = 120_000;
 
-export type Strategy = "trend" | "range" | "rebound";
+export type Strategy = "trend" | "range" | "rebound" | "scan";
 /** Facts that argue against a purchase. */
 export type RiskCode = "falling" | "late" | "quiet" | "ceiling" | "costly" | "shallow" | "overrun" | "herd" | "ordinary";
 
@@ -84,7 +94,7 @@ export type Proposal = {
   whyNot?: string;
   invalidation?: string;
 };
-export type CheckId = "confidence" | "fresh" | "token" | "stop" | "reward" | "size" | "cash" | "slots" | "held" | "daily" | "slippage" | "liquidity" | "pause" | "reentry" | "openrisk" | "edge" | "regime" | "kind" | "pace" | "drawdown" | "loser";
+export type CheckId = "confidence" | "fresh" | "token" | "stop" | "reward" | "size" | "cash" | "slots" | "held" | "daily" | "slippage" | "liquidity" | "pause" | "reentry" | "openrisk" | "edge" | "regime" | "kind" | "pace" | "drawdown" | "loser" | "cover" | "cooldown";
 export type Check = { id: CheckId; ok: boolean };
 export type Author = "rules" | "claude" | "grok";
 export type Decision = Omit<Proposal, "mint"> & { id: string; t: number; mint: string; sym: string; by: Author; score: number; rsi: number; checks: Check[]; /** Loss at the stop, costs included. */ worstUsd: number; outcome: "opened" | "closed" | "hold" | "blocked" };
@@ -97,6 +107,8 @@ const positionValue = (p: Position, price: number) => (isShort(p) ? p.cost + p.u
 export type Closed = Position & { exit: number; proceeds: number; pnl: number; closedAt: number; reason: ExitReason; exitQuoted: number; solExit: number; /** Highest price in the hours after the exit. */ highAfter: number };
 export type Move = { id: string; t: number; kind: "deposit" | "withdraw"; sym: string; amount: number; usd: number };
 export type Point = { t: number; value: number; net: number };
+/** Count and sum of all trades ever closed. The list of closed trades is cut at some length, this is not. */
+export type Tally = { won: number; lost: number; gain: number; loss: number };
 export type State = {
   version: 4;
   wallet: { USDC: number; SOL: number; tokens: Record<string, { sym: string; units: number }> };
@@ -104,6 +116,7 @@ export type State = {
   vault: { USDC: number; SOL: number } | null;
   positions: Position[];
   closed: Closed[];
+  tally: Tally;
   moves: Move[];
   decisions: Decision[];
   equity: Point[];
@@ -127,8 +140,10 @@ export type Market = {
 
 export const START = { USDC: 10_000, SOL: 20 };
 export const emptyState = (): State => ({
-  version: 4, wallet: { ...START, tokens: {} }, vault: null, positions: [], closed: [], moves: [], decisions: [], equity: [], net: 0, limits: DEFAULT_LIMITS, running: false, lastCycle: 0, pausedUntil: 0,
+  version: 4, wallet: { ...START, tokens: {} }, vault: null, positions: [], closed: [], tally: { won: 0, lost: 0, gain: 0, loss: 0 }, moves: [], decisions: [], equity: [], net: 0, limits: DEFAULT_LIMITS, running: false, lastCycle: 0, pausedUntil: 0,
 });
+
+const count = (t: Tally, pnl: number): Tally => (pnl > 0 ? { ...t, won: t.won + 1, gain: t.gain + pnl } : { ...t, lost: t.lost + 1, loss: t.loss + pnl });
 
 /** Reads a saved account. Version 3 lacked the newer limits and the figures used to review trades. */
 export function restore(raw: unknown): State | null {
@@ -136,11 +151,12 @@ export function restore(raw: unknown): State | null {
   /* For a few hours the style was a switch called bold. */
   const { bold, ...limits } = (s?.limits ?? {}) as Partial<Limits> & { bold?: boolean };
   const full: Limits = { ...DEFAULT_LIMITS, style: bold ? "bold" : "careful", ...limits };
-  if (s?.version === 4) return { ...s, limits: full };
-  if (s?.version !== 3) return null;
+  if (s?.version !== 4 && s?.version !== 3) return null;
+  const tally = s.tally ?? s.closed.reduce((a, c) => count(a, c.pnl), emptyState().tally);
+  if (s.version === 4) return { ...s, tally, limits: full };
   const more = <P extends Position>(p: P): P => ({ ...p, strategy: "trend", kind: "other", quoted: p.entry, sol: 0 });
   return {
-    ...s, version: 4, limits: full, positions: s.positions.map(more), closed: s.closed.map((c) => ({ ...more(c), exitQuoted: c.exit, solExit: 0, highAfter: c.exit })),
+    ...s, version: 4, tally, limits: full, positions: s.positions.map(more), closed: s.closed.map((c) => ({ ...more(c), exitQuoted: c.exit, solExit: 0, highAfter: c.exit })),
     decisions: s.decisions.map((d) => ({ ...d, strategy: "trend" as const, against: [], worstUsd: 0 })),
   };
 }
@@ -238,7 +254,7 @@ export function closePosition(s: State, id: string, m: Market, reason: ExitReaso
   const streak = closed.findIndex((c) => c.pnl > 0);
   const losses = streak < 0 ? closed.length : streak;
   const pause = done.pnl < 0 && losses > 0 && losses % s.limits.lossStreak === 0;
-  return { ...s, vault: { ...s.vault, USDC: s.vault.USDC + proceeds }, positions: s.positions.filter((x) => x.id !== id), closed, pausedUntil: pause ? m.now + PAUSE_MS : s.pausedUntil };
+  return { ...s, vault: { ...s.vault, USDC: s.vault.USDC + proceeds }, positions: s.positions.filter((x) => x.id !== id), closed, tally: count(s.tally, done.pnl), pausedUntil: pause ? m.now + PAUSE_MS : s.pausedUntil };
 }
 
 export const closeAll = (s: State, m: Market, reason: ExitReason): State => mark(s.positions.reduce((a, p) => closePosition(a, p.id, m, reason), s), m);
@@ -271,8 +287,9 @@ function worst(p: Proposal, q: Quote): number {
   return p.sizeUsd * (move + roundTrip(q, p.sizeUsd));
 }
 
-/** The largest trade whose loss at the stop stays inside the allowed share of the account. */
+/** What the trade is meant to cost: a set share of the account for the scanner, otherwise the largest whose loss at the stop stays inside the allowed share of the account. */
 function sized(s: State, p: Proposal, q: Quote, value: number): number {
+  if (p.strategy === "scan") return scanSize(s.limits, value, (s.vault?.USDC ?? 0) - NETWORK_FEE_USD);
   const room = Math.min((value * s.limits.riskPct) / 100, (value * s.limits.maxOpenRiskPct) / 100 - openRisk(s));
   let usd = Math.min(p.sizeUsd, s.limits.maxTradeUsd);
   /* Impact grows with size, so the size settles in a few rounds. */
@@ -292,8 +309,9 @@ export function manage(s0: State, m: Market, rules: Rules = RULES): State {
     const sh = isShort(p);
     /* `peak` holds the best price seen so far: the highest for a long, the lowest for a short. */
     const peak = sh ? Math.min(p.peak, q.price) : Math.max(p.peak, q.price);
+    /* The scanner's target and stop are the person's own and stay where they were set. */
     /* Once the trade is one risk unit ahead, the stop follows that best price at the risk distance. */
-    const trailing = p.strategy !== "rebound" && (sh ? peak <= p.entry - p.risk : peak >= p.entry + p.risk);
+    const trailing = p.strategy !== "rebound" && p.strategy !== "scan" && (sh ? peak <= p.entry - p.risk : peak >= p.entry + p.risk);
     const stop = trailing ? (sh ? Math.min(p.stop, peak + p.risk) : Math.max(p.stop, peak - p.risk)) : p.stop;
     const hitStop = sh ? q.price >= stop : q.price <= stop;
     const movedStop = sh ? stop < p.stop || p.stop < p.entry + p.risk - 1e-12 : stop > p.stop || p.stop > p.entry - p.risk + 1e-12;
@@ -333,6 +351,25 @@ export function check(s: State, p: Proposal, m: Market, rules: Rules = RULES): C
   const reward = isShort(p) ? 1 - p.take / price : p.take / price - 1;
   const last = s.closed.find((c) => c.mint === p.mint);
   const slip = q ? q.impact(isShort(p) ? "sell" : "buy", p.sizeUsd) : 1;
+  if (p.strategy === "scan") {
+    /* Distance and size are the person's choice, so only what makes the trade impossible or pointless is checked. */
+    return [
+      { id: "fresh", ok: !!q && m.now - q.at <= STALE_MS },
+      { id: "token", ok: !!q && q.block === null },
+      { id: "liquidity", ok: !!q && q.liq >= s.limits.minLiquidityUsd },
+      { id: "slippage", ok: slip * 100 <= s.limits.maxSlippagePct },
+      { id: "cover", ok: !!q && p.stop < price && reward > roundTrip(q, p.sizeUsd) },
+      { id: "size", ok: p.sizeUsd >= 1 && p.sizeUsd <= s.limits.maxTradeUsd },
+      { id: "cash", ok: !!s.vault && p.sizeUsd + NETWORK_FEE_USD <= s.vault.USDC + 1e-9 },
+      { id: "slots", ok: s.positions.length < s.limits.maxPositions },
+      { id: "held", ok: !s.positions.some((x) => x.mint === p.mint) },
+      { id: "kind", ok: s.positions.filter((x) => x.kind === q?.kind).length < s.limits.maxPerKind },
+      { id: "daily", ok: dayPnl(s, m.now) > -s.limits.maxDailyLossUsd },
+      { id: "pause", ok: m.now >= s.pausedUntil },
+      { id: "cooldown", ok: !last || m.now - last.closedAt >= COOLDOWN_MS },
+      { id: "pace", ok: [...s.positions, ...s.closed].filter((x) => today(x.openedAt, m.now)).length < s.limits.maxTradesPerDay },
+    ];
+  }
   return [
     { id: "confidence", ok: p.confidence >= MIN_CONFIDENCE },
     { id: "fresh", ok: !!q && m.now - q.at <= STALE_MS },
@@ -365,7 +402,7 @@ export function runCycle(s0: State, cycle: number, by: Author, proposals: Propos
     const f = m.quote(p.mint)?.features;
     /* A sideways trade is bought low on purpose, so only a turn into a falling trend breaks its idea. */
     /* A rebound is bought in the fall, so a weak trend says nothing against it. */
-    if (f && p.strategy !== "rebound" && (p.strategy === "range" ? f.regime === "down" : f.score < 34)) s = closePosition(s, p.id, m, "signal");
+    if (f && p.strategy !== "rebound" && p.strategy !== "scan" && (p.strategy === "range" ? f.regime === "down" : f.score < 34)) s = closePosition(s, p.id, m, "signal");
   }
   proposals.forEach((raw, i) => {
     const q = m.quote(raw.mint);

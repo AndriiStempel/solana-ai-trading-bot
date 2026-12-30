@@ -1,6 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 
-const PAGES = ["/", "/overview", "/terminal", "/fresh", "/account", "/results", "/history", "/devnet", "/settings"];
+const PAGES = ["/", "/overview", "/terminal", "/fresh", "/account", "/results", "/history", "/devnet", "/simulator", "/leverage", "/settings"];
 const phone = (page: Page) => page.viewportSize()!.width < 1100;
 const dialog = (page: Page) => page.getByRole("dialog");
 const amount = (text: string) => Number(text.replace(/[^\d,]/g, "").replace(",", "."));
@@ -153,17 +153,24 @@ test("ліміти перевіряються і зберігаються", asyn
   await expect(sideways).toBeChecked();
 });
 
-test("на сторінці перевірки таймлайн, підсумок на $100, рядок про довгу перевірку і угоди за EMA 9", async ({ page }) => {
-  const { days, long } = await (await page.request.get("/experiment.json")).json();
+test("на сторінці перевірки приклад позначено вигаданим, а нижче справжній результат зі збитком", async ({ page }) => {
+  const { long } = await (await page.request.get("/experiment.json")).json();
   await page.goto("/results");
-  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Перевірка на минулих цінах");
-  const x = await (await page.request.get("/crossing.json")).json();
-  const rules = page.getByTestId("crossing");
-  await expect(rules.getByRole("region").locator("tbody tr")).toHaveCount(x.trades.length);
-  await expect(rules.getByText("січень 2025 – листопад 2026")).toBeVisible();
-  const uk = (n: number) => n.toFixed(2).replace(".", ",");
-  await expect(page.getByRole("definition").first()).toHaveText(`$${uk(days.at(-1).value / 100)}`);
-  await expect(page.getByText(`Довга перевірка, січень 2025 – травень 2026: бот −${Math.round(-100 * long.rebound.ret)}%, SOL −${Math.round(-100 * long.rebound.hold)}%.`)).toBeVisible();
+  await expect(page.getByText(/Усі цифри в цьому прикладі вигадані/)).toBeVisible();
+  await expect(page.getByText("Симуляція · вигадано")).toBeVisible();
+  const real = page.locator("#history");
+  await expect(real.getByRole("heading", { name: "Перевірка на минулих цінах" })).toBeVisible();
+  expect(long.rebound.ret).toBeLessThan(0);
+  await expect(real.getByText(`−${(-100 * long.rebound.ret).toFixed(2).replace(".", ",")}%`)).toBeVisible();
+});
+
+test("вкладки та маршруту «Реальні результати» немає, усі пункти меню відкриваються", async ({ page }) => {
+  await page.goto("/overview");
+  await expect(page.locator('a[href="/real"]')).toHaveCount(0);
+  await expect(page.getByText("Реальні результати")).toHaveCount(0);
+  expect((await page.request.get("/real")).status()).toBe(404);
+  const links = await page.locator("nav a").evaluateAll((xs) => [...new Set(xs.map((x) => (x as HTMLAnchorElement).pathname))]);
+  for (const path of links) expect((await page.request.get(path)).status(), path).toBe(200);
 });
 
 test("менше руху: сторінка показує той самий стан без анімації", async ({ page }) => {
@@ -238,7 +245,7 @@ test("новий рахунок починає з нуля, без угод у �
   await expect(page.getByRole("region", { name: "Закриті угоди" }).getByRole("listitem")).toHaveCount(0);
   await expect(page.getByTestId("profit")).toHaveText("$0,00");
   await page.getByRole("link", { name: "Перевірка на минулих тижнях" }).click();
-  await expect(page.getByText("Тримати SOL")).toBeVisible();
+  await expect(page.getByText("Купити й тримати SOL", { exact: true })).toBeVisible();
 });
 
 test("бот стартує сам під час візиту, а «Стоп» діє до кінця візиту", async ({ page, context }) => {
@@ -356,28 +363,6 @@ test("новий відвідувач бачить англійську і мо�
     expect(text.match(/.*[іїєґ].*/i)?.[0], url).toBeUndefined();
     expect(text, url).toMatch(/[а-я]/);
   }
-});
-
-test("таймлайн показує кожен день від виходу Opus 5.6, і мінусові теж", async ({ page }) => {
-  const { days } = await (await page.request.get("/experiment.json")).json();
-  await page.goto("/results");
-  const items = page.getByRole("list", { name: "Дні перевірки" }).getByRole("listitem");
-  await expect(items).toHaveCount(days.length);
-  for (const [i, d] of days.entries()) await expect(items.nth(i)).toContainText(d.pnl > 0 ? "+" : "−");
-  await expect(items.first()).toContainText("21");
-  await expect(page.getByText(/а не Opus 5\.6/)).toBeVisible();
-});
-
-test("порівняння ідей: угоди, частка плюсів і мінусовий результат видно", async ({ page }) => {
-  const row = (id: string, total: number, closed: number, wins: number) => ({ id, total, drawdown: 0.1, closed, wins, open: 0 });
-  await page.route("**/api/forward", (r) => r.fulfill({ json: { start: Date.UTC(2026, 11, 29), to: Date.UTC(2027, 0, 20), hold: 0.031, ideas: [row("current", -0.042, 31, 14), row("deep", 0.012, 4, 3), row("month", 0, 0, 0)] } }));
-  await page.goto("/results");
-  const rows = page.getByRole("region").or(page.locator("section")).filter({ hasText: "Ідеї на нових цінах" }).getByRole("listitem");
-  await expect(rows).toHaveCount(3);
-  await expect(rows.nth(0)).toContainText("31 зі 100");
-  await expect(rows.nth(0)).toContainText("45%");
-  await expect(rows.nth(0)).toContainText("−4,20%");
-  await expect(rows.nth(2)).toContainText("–");
 });
 
 test("тестовий сейф: видно, що мережа відхилила, без гаманця нічого підписати не можна", async ({ page }) => {

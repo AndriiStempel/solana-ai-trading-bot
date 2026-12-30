@@ -3,6 +3,8 @@
 import { useEffect, useRef, useState } from "react";
 import { usd } from "@/lib/format";
 import { analyzeMarket } from "@/lib/terminal/analyst";
+import { fetchPrices } from "@/lib/market/jupiter";
+import { BAR } from "@/lib/terminal/signals";
 import type { Candle } from "@/lib/terminal/types";
 import { useStore } from "./providers";
 import { cx, Page, Switch, tone } from "./ui";
@@ -23,14 +25,14 @@ type Acct = {
 
 function fresh(): Acct { return { equity: 1000, positions: {}, prices: {}, log: [], wins: 0, winSum: 0, lossN: 0, lossSum: 0, liqs: 0 }; }
 
-async function warm() { try { await fetch("/api/pairs"); } catch { /* ignore */ } }
-
 async function candlesFor(mint: string): Promise<Candle[] | null> {
   try {
-    const r = await fetch(`/api/candles?mint=${mint}&tf=15m`, { cache: "no-store" });
-    if (!r.ok) return null; // 404 = pair not ready yet, 502 = source down
+    const r = await fetch(`/api/history?mint=${mint}`); // works on every host; /api/candles needs a server of one's own
+    if (r.status !== 200) return null; // 202 = source busy, the next tick tries again
     const data = (await r.json()) as Candle[];
-    return Array.isArray(data) && data.length > 25 ? data : null;
+    /* Signals were tested on closed candles only, so the one still forming is left out. */
+    const closed = Array.isArray(data) ? data.filter((c) => c.t + BAR <= Date.now()) : [];
+    return closed.length > 25 ? closed : null;
   } catch { return null; }
 }
 
@@ -43,6 +45,7 @@ export function LiveBot() {
   const [running, setRunning] = useState(false);
   const [status, setStatus] = useState("");
   const acct = useRef<Acct>(fresh());
+  const used = useRef<Record<string, number>>({});
   const [, force] = useState(0);
   const cfg = useRef({ lev, risk, stop, quick });
   cfg.current = { lev, risk, stop, quick };
@@ -63,13 +66,16 @@ export function LiveBot() {
   async function tick() {
     const a = acct.current, c = cfg.current;
     let any = false;
+    const prices = await fetchPrices(PAIRS.map((p) => p.mint)).catch(() => ({}) as Record<string, number>);
     for (const p of PAIRS) {
       const candles = await candlesFor(p.mint);
       if (!candles) continue;
+      const now = prices[p.mint];
+      if (!now) continue; // no current price: nothing is bought or sold on an old one
       any = true;
-      const now = candles[candles.length - 1].c;
       a.prices[p.sym] = now;
       const readings = analyzeMarket(candles);
+      const bar = candles[candles.length - 1].t;
       const sig = readings[readings.length - 1].signal; // latest EMA 9 crossing signal (tested rule)
       // manage an open position
       const pos = a.positions[p.sym];
@@ -79,7 +85,8 @@ export function LiveBot() {
         else if (c.quick && move - COST > 0) close(p.sym, now);
         else if (sig === "sell") close(p.sym, now);
         else if (move <= -c.stop / 100) close(p.sym, now);
-      } else if (sig === "buy") {
+      } else if (sig === "buy" && used.current[p.sym] !== bar) {
+        used.current[p.sym] = bar; // one entry for each signal candle
         a.positions[p.sym] = { entry: now, margin: a.equity * (c.risk / 100), lev: c.lev };
       }
     }
@@ -90,7 +97,7 @@ export function LiveBot() {
   useEffect(() => {
     if (!running) return;
     let on = true;
-    (async () => { await warm(); if (on) await tick(); })();
+    void tick();
     const id = setInterval(() => { if (on) void tick(); }, 30_000);
     return () => { on = false; clearInterval(id); };
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -108,7 +115,7 @@ export function LiveBot() {
   return (
     <Page title={t("Бот із плечем", "Leverage bot", "Бот с плечом")}>
       <div className="mb-4 flex items-center gap-2 rounded-xl border px-4 py-2.5 text-[13.5px] font-semibold" style={{ borderColor: "var(--amber, #ffcf6a)", color: "var(--amber, #ffcf6a)", background: "rgba(255,207,106,.12)" }}>
-        ⚠ {t("Сигнал входу — перевірене правило EMA 9. Плече і «закрити в плюсі» поверх нього — неперевірена зв'язка. Віртуальні гроші, справжні свічки, працює поки сторінка відкрита.", "The entry signal is the tested EMA 9 rule. Leverage and close-at-first-profit on top of it are an untested combination. Virtual money, real candles, runs only while this page is open.", "Сигнал входа — проверенное правило EMA 9. Плечо и «закрыть в плюсе» поверх него — непроверенная связка. Виртуальные деньги, реальные свечи, работает пока страница открыта.")}
+        ⚠ {t("Сигнал входу — перевірене правило EMA 9. Плече і «закрити в плюсі» поверх нього — неперевірена зв'язка. Paper Trading, справжні свічки, працює поки сторінка відкрита.", "The entry signal is the tested EMA 9 rule. Leverage and close-at-first-profit on top of it are an untested combination. Paper Trading, real candles, runs only while this page is open.", "Сигнал входа — проверенное правило EMA 9. Плечо и «закрыть в плюсе» поверх него — непроверенная связка. Paper Trading, реальные свечи, работает пока страница открыта.")}
       </div>
 
       <section className="rounded-xl bg-panel p-4 sm:p-6">

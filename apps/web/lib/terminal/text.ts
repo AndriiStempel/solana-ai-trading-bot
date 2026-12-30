@@ -27,6 +27,7 @@ const CHECK: Record<CheckId, Words> = {
   liquidity: ["Ліквідності достатньо", "Enough liquidity", "Ликвидности достаточно"], pause: ["Немає паузи після збитків", "No pause in force", "Паузы сейчас нет"], reentry: ["Минуло 3 год після попередньої угоди", "3 hours since the last trade", "Прошло 3 ч после предыдущей сделки"],
   openrisk: ["Разом відкритий ризик у межах ліміту", "Total open risk within the limit", "Общий открытый риск в пределах лимита"], edge: ["Ціль перекриває витрати щонайменше в 4 рази", "Target covers costs at least 4 times", "Цель покрывает расходы минимум в 4 раза"], regime: ["Стратегія відповідає режиму ринку", "Strategy fits the market regime", "Стратегия подходит режиму рынка"],
   kind: ["Небагато схожих токенів у портфелі", "Few similar tokens held", "Немного похожих токенов в портфеле"], pace: ["Денна кількість угод у межах ліміту", "Trades today within the limit", "Число сделок за день в пределах лимита"],
+  cover: ["Ціль перекриває витрати", "Target covers the costs", "Цель покрывает расходы"], cooldown: ["Минуло 15 хв після попередньої угоди", "15 minutes since the last trade", "Прошло 15 мин после предыдущей сделки"],
   drawdown: ["Просадка за 2 дні менша за 4%", "Down less than 4% over 2 days", "Просадка за 2 дня меньше 4%"], loser: ["Пара не на відпочинку після збитків", "Pair is not resting", "Пара не на отдыхе"],
 };
 const FAIL: Record<CheckId, Words> = {
@@ -36,6 +37,7 @@ const FAIL: Record<CheckId, Words> = {
   liquidity: ["замало ліквідності", "too little liquidity", "мало ликвидности"], pause: ["пауза після серії збитків", "the bot is on a pause", "бот на паузе"], reentry: ["цю пару щойно закрито", "this pair was just closed", "эту пару только что закрыли"],
   openrisk: ["вичерпано ризик на всі відкриті угоди", "the risk for all open trades is used up", "исчерпан риск на все открытые сделки"], edge: ["очікуваний рух не окупить витрат із запасом", "the expected move does not cover costs with a margin", "ожидаемое движение не окупит расходы с запасом"], regime: ["ринок зараз не для цієї стратегії", "the market does not suit this strategy now", "рынок сейчас не для этой стратегии"],
   kind: ["забагато схожих токенів у портфелі", "too many similar tokens held", "слишком много похожих токенов в портфеле"], pace: ["вичерпано кількість угод на день", "today's number of trades is used up", "исчерпано число сделок на день"],
+  cover: ["ціль не перекриє витрат", "the target does not cover the costs", "цель не покроет расходы"], cooldown: ["цю пару щойно закрито", "this pair was just closed", "эту пару только что закрыли"],
   drawdown: ["рахунок просів на 4% за 2 дні, нові угоди чекають", "the 2-day drawdown reached 4%, so new trades wait", "просадка за 2 дня достигла 4%, новые сделки ждут"], loser: ["пара втрачала кілька разів й відпочиває добу", "the pair rests for a day", "пара отдыхает сутки"],
 };
 const RISK: Record<RiskCode, Words> = {
@@ -73,8 +75,9 @@ export const whyText = (t: T, d: Pick<Decision, "why" | "codes">) => d.why || `$
 export const whyNotText = (t: T, d: Pick<Decision, "whyNot" | "against">) => d.whyNot || `${cap(d.against.map((c) => riskText(t, c)).join(", "))}.`;
 
 export const STYLE: Record<Style, { name: Words; hint: Words }> = {
+  scan: { name: ["Сканер", "Scanner", "Сканер"], hint: ["Безперервно перевіряє монети одну за одною і торгує вашим розміром угоди, take-profit і stop-loss. На минулих роках не перевірявся.", "Checks coins one after another without a pause and trades with your position size, take-profit and stop-loss. It has not been tested on past years.", "Непрерывно проверяет монеты одну за другой и торгует вашим размером сделки, take-profit и stop-loss. На прошлых годах не проверялся."] },
   rebound: { name: ["Відскок", "Rebound", "Отскок"], hint: ["Купує ліквідні монети після різкого падіння і продає за добу. Найгіршу позицію закриває, коли є новий сигнал. Результати на сторінці «Перевірка».", "Buys liquid coins after a sharp fall and sells a day later. Closes the weakest position when a new signal comes. Its results are on the Backtest page.", "Покупает ликвидные монеты после резкого падения и продаёт через сутки. Самую слабую позицию закрывает, когда есть новый сигнал. Результаты есть на странице «Проверка»."] },
   careful: { name: ["Обережний тренд", "Careful trend", "Осторожный тренд"], hint: ["Купує сильний ріст. На минулих тижнях частіше програвав.", "Buys strong rises. Its results are on the Backtest page.", "Покупает сильный рост. Результаты есть на странице «Проверка»."] },
   bold: { name: ["Сміливий тренд", "Bold trend", "Смелый тренд"], hint: ["Угод найбільше. На минулих тижнях програв найбільше.", "Buys rises more often, with the most trades. Its results are on the Backtest page.", "Чаще покупает рост, сделок больше всего. Результаты есть на странице «Проверка»."] },
 };
-export const STYLES = ["rebound", "careful", "bold"] as const satisfies Style[];
+export const STYLES = ["scan", "rebound", "careful", "bold"] as const satisfies Style[];

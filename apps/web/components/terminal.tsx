@@ -13,6 +13,7 @@ import { reasons } from "@/lib/terminal/signals";
 import { structure } from "@/lib/terminal/structure";
 import { blockText, phaseText, reasonText, regimeText } from "@/lib/terminal/text";
 import type { Row } from "@/lib/terminal/world";
+import { summary } from "@/lib/terminal/overview";
 import { BookView } from "./book";
 import { Chart, type Tools } from "./chart";
 import { Core } from "./core";
@@ -20,6 +21,8 @@ import { TimeChart } from "./equity";
 import { Deals, DecisionRow, Journal, Positions, Stats } from "./lists";
 import { Divider, usePanels } from "./panels";
 import { useStore, type PhoneTab } from "./providers";
+import { AccountBar, ScanLog } from "./scanner";
+import { viewMarket } from "./tx-dialogs";
 import { Button, cx, Empty, Skeleton, Tabs, tone } from "./ui";
 
 const stale = (r: Row, now: number) => r.at > 0 && now - r.at > STALE_MS;
@@ -147,9 +150,9 @@ function Mind({ view, row }: { view: View; row: Row }) {
   const tradable = view.rows.filter((r) => !r.block).length;
   const rated = view.rows.filter((r) => !r.block && r.f && (state.limits.style !== "rebound" || r.f.drop !== null)).length;
   const sentence = {
-    off: state.vault ? t("Нових угод не буде, доки ви не запустите бота.", "No new trades until you start the bot.", "Новых сделок не будет, пока вы не запустите бота.") : t("Поповніть сейф віртуальними коштами, щоб почати.", "Fund the vault with virtual money to begin.", "Пополните сейф виртуальными средствами, чтобы начать."),
+    off: state.vault ? t("Нових угод не буде, доки ви не запустите бота.", "No new trades until you start the bot.", "Новых сделок не будет, пока вы не запустите бота.") : t("Задайте стартовий баланс, щоб почати.", "Set a starting balance to begin.", "Задайте стартовый баланс, чтобы начать."),
     wait: t(`Серія збитків. Нові угоди після ${time(lang, state.pausedUntil)}.`, `A pause set by the rules. New trades after ${time(lang, state.pausedUntil)}.`, `Пауза по правилам. Новые сделки после ${time(lang, state.pausedUntil)}.`),
-    scan: t(`Переглядаю пари, для яких уже є свічки: ${rated} з ${tradable}. Сигналів для входу: ${strong}.`, `Going through the pairs with loaded candles: ${rated} of ${tradable}. Entry signals: ${strong}.`, `Просматриваю пары, для которых уже есть свечи: ${rated} из ${tradable}. Сигналов для входа: ${strong}.`),
+    scan: state.limits.style === "scan" && view.scan ? t(`Перевіряю монети одну за одною. Відкрито позицій: ${state.positions.length} з ${state.limits.maxPositions}.`, `Checking coins one after another. Open positions: ${state.positions.length} of ${state.limits.maxPositions}.`, `Проверяю монеты одну за другой. Открыто позиций: ${state.positions.length} из ${state.limits.maxPositions}.`) : t(`Переглядаю пари, для яких уже є свічки: ${rated} з ${tradable}. Сигналів для входу: ${strong}.`, `Going through the pairs with loaded candles: ${rated} of ${tradable}. Entry signals: ${strong}.`, `Просматриваю пары, для которых уже есть свечи: ${rated} из ${tradable}. Сигналов для входа: ${strong}.`),
     think: t("Зважую найкращих кандидатів і перевіряю ризик.", "Weighing the best candidates and checking risk.", "Взвешиваю лучших кандидатов и проверяю риск."),
     hold: t(`Стежу за стопами: відкрито ${state.positions.length}.`, `Watching stops: ${state.positions.length} open.`, `Слежу за стопами: открыто ${state.positions.length}.`),
   }[phase];
@@ -167,6 +170,7 @@ function Mind({ view, row }: { view: View; row: Row }) {
     <div className="px-4 pb-4">
       <h2 className="m-0 text-[17px] text-peach" aria-live="polite" data-testid="phase">{phaseText(t, phase)}</h2>
       <p className="mb-0 mt-1 min-h-[2.9em] text-soft">{sentence}</p>
+      <ScanLog view={view} />
       {ask && backend instanceof ReplayBackend && <Button look="ai" className="mt-2 w-full" disabled={asking || !state.running} onClick={() => void claude()}><Sparkles size={18} aria-hidden />{asking ? t("Claude думає…", "Claude is thinking…", "Claude думает…") : t("Запитати Claude зараз", "Ask Claude now", "Спросить Claude сейчас")}</Button>}
       <div className="mt-3 border-t border-line pt-3">
         <div className="flex items-baseline justify-between gap-3"><h3 className="m-0 min-w-0 truncate text-lg">{t(`Що бот бачить у ${row.sym}`, `What the bot sees in ${row.sym}`, `Что бот видит в ${row.sym}`)}</h3><span className="num display text-2xl">{row.score ?? "·"}</span></div>
@@ -250,7 +254,9 @@ function Dock({ view, className }: { view: View; className?: string }) {
 
 export function Equity({ view, height }: { view: View; height: number }) {
   const { t } = useStore();
-  const points = view.state.equity;
+  /* The last point is the value right now, so the curve moves with the prices. */
+  const now = view.state.vault ? summary(view.state, viewMarket(view)) : null;
+  const points = [...view.state.equity.filter((p) => p.t < view.now), ...(now ? [{ t: view.now, value: now.value, net: now.net }] : [])];
   return <TimeChart title={t("Вартість сейфа", "Vault value", "Стоимость сейфа")} height={height} times={points.map((p) => p.t)} lines={[{ name: t("Сейф", "Vault", "Сейф"), color: "#d97f4e", values: points.map((p) => p.value) }, { name: t("Внесено", "Deposited", "Внесено"), color: "#988b9f", dash: true, values: points.map((p) => p.net) }]} />;
 }
 
@@ -270,6 +276,7 @@ export function Terminal() {
           <Pairs view={view!} className={cx(on("pairs"), "min-w-0 flex-1 overflow-hidden wide:flex", folded(panels.sizes.left))} />
           <Divider panels={panels} panel="left" label={t("Ширина списку пар", "Width of the pair list", "Ширина списка пар")} />
           <div className={cx("min-h-0 min-w-0 flex-1 flex-col wide:flex", tab === "chart" || tab === "trades" ? "flex" : "hidden")}>
+            <AccountBar view={view!} />
             <div className={cx("min-h-0 flex-1 flex-col wide:flex", on("chart"))}><Market view={view!} row={row} /></div>
             <Divider panels={panels} panel="dock" label={t("Висота панелі угод", "Height of the trades panel", "Высота панели сделок")} />
             <Dock view={view!} className={cx("wide:flex wide:h-[var(--dock)] wide:flex-none wide:overflow-hidden", on("trades"), "flex-1", folded(panels.sizes.dock))} />

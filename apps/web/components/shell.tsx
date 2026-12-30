@@ -55,15 +55,19 @@ function StopControl({ view }: { view: View }) {
   );
 }
 
+/** Always in sight on every page of the terminal: no real money is traded here. */
+const PaperBadge = () => <b data-testid="paper" className="shrink-0 rounded bg-peach px-2 py-0.5 text-[13px] text-bg">Paper Trading</b>;
+
 function Strip({ view }: { view: View }) {
   const { t, lang, backend } = useStore();
   if (backend instanceof ReplayBackend) {
     return (
       <div className="no-bar flex h-10 items-center gap-3 overflow-x-auto whitespace-nowrap border-b border-line bg-peach-deep px-4 text-[15px]">
         <button type="button" onClick={() => (backend.ended ? backend.restart() : backend.set({ playing: !backend.playing }))} aria-label={backend.ended ? t("Повторити запис", "Replay the recording", "Повторить запись") : backend.playing ? t("Пауза запису", "Pause the recording", "Пауза записи") : t("Продовжити запис", "Resume the recording", "Продолжить запись")} className="grid size-9 shrink-0 place-items-center rounded-md text-peach hover:bg-line">{backend.ended ? <RotateCcw size={17} /> : backend.playing ? <Pause size={17} /> : <Play size={17} />}</button>
+        <PaperBadge />
         <span className="num"><b className="text-peach">{t("Запис реального ринку", "Recording of the real market", "Запись реального рынка")}</b> <span data-testid="clock">{dateTime(lang, view.now)}</span></span>
         <span role="group" aria-label={t("Швидкість", "Speed", "Скорость")} className="flex">{SPEEDS.map((s) => <button key={s} type="button" aria-pressed={backend.speed === s} onClick={() => backend.set({ speed: s })} className={cx("num min-h-9 rounded-md px-2 font-semibold", backend.speed === s ? "text-ink" : "text-mute hover:text-ink")}>×{s}</button>)}</span>
-        <span className="text-soft">{backend.ended ? t("Запис закінчився.", "The recording has ended.", "Запись закончилась.") : t("Гроші віртуальні, угоди вирішують правила.", "The money is virtual; rules decide the trades.", "Деньги виртуальные, сделки решают правила.")}</span>
+        <span className="text-soft">{backend.ended ? t("Запис закінчився.", "The recording has ended.", "Запись закончилась.") : t("Угоди вирішують правила.", "Rules decide the trades.", "Сделки решают правила.")}</span>
       </div>
     );
   }
@@ -72,7 +76,8 @@ function Strip({ view }: { view: View }) {
   const bad = view.problem === "elsewhere" ? t("Бот працює в іншій вкладці. Щоб повернути його сюди, оновіть сторінку.", "The bot is running in another tab. Refresh this page to bring it back here.", "Бот работает в другой вкладке. Чтобы вернуть его сюда, обновите страницу.") : view.problem === "offline" ? t("Немає зв'язку із сервером. Дані на екрані застаріли.", "The server is unreachable. What you see is out of date.", "Нет связи с сервером. Данные на экране устарели.") : /^(claude|grok):/.test(view.problem ?? "") ? t("Модель AI не відповіла, тож цикл пройшов без угод.", "The AI model did not answer, so the cycle made no trades.", "Модель AI не ответила, поэтому цикл прошёл без сделок.") : view.problem ? t("Джерело даних відповідає з перебоями. За застарілими цінами бот не торгує.", "A data source is struggling. The bot does not trade on stale prices.", "Источник данных отвечает с перебоями. По устаревшим ценам бот не торгует.") : null;
   return (
     <div className="no-bar flex h-10 items-center gap-3 overflow-x-auto whitespace-nowrap border-b border-line px-4 text-[15px] text-soft">
-      <span><b className="text-gain">{t("Наживо", "Live", "Вживую")}</b> {t("реальні ціни, віртуальні гроші", "real prices, virtual money", "реальные цены, виртуальные деньги")}</span>
+      <PaperBadge />
+      <span><b className="text-gain">{t("Наживо", "Live", "Вживую")}</b> {t("ціни Jupiter", "Jupiter prices", "цены Jupiter")}</span>
       <span>{view.analyst !== "rules" ? t("Рішення:", "Decisions:", "Решения:") + (view.analyst === "grok" ? " Grok" : " Claude") : here ? `${t("Рішення: правила, без AI-моделі", "Decisions: rules, no AI model", "Решения: правила, без AI-модели")}. ${t("Стиль:", "Style:", "Стиль:")} ${t(...STYLE[view.state.limits.style].name)}. ${t("Працює, поки сторінку відкрито", "Works while this page is open", "Работает, пока страница открыта")}` : t("Рішення: правила, ключ AI не задано", "Decisions: rules, no AI key set", "Решения: правила, ключ AI не задан")}</span>
       {view.pending > 0 && <span className="num">{t(`Готово пар: ${tradable - view.pending} з ${tradable}, решта завантажується`, `Pairs ready: ${tradable - view.pending} of ${tradable}, the rest are loading`, `Готово пар: ${tradable - view.pending} из ${tradable}, остальные загружаются`)}</span>}
       {bad && <span className="font-semibold text-warn">{bad}</span>}
@@ -85,7 +90,7 @@ export function Shell({ children }: { children: ReactNode }) {
   const path = usePathname();
   const [more, setMore] = useState(false);
   useEffect(() => setMore(false), [path, tab]);
-  const pages: [string, string][] = ([["/overview", t("Огляд", "Overview", "Обзор")], ["/terminal", t("Термінал", "Terminal", "Терминал")], ["/fresh", t("Нові монети", "New coins", "Новые монеты")], ["/account", t("Сейф", "Vault", "Сейф")], ["/results", t("Перевірка", "Backtest", "Проверка")], ["/real", t("Реальні результати", "Real results", "Реальные результаты")], ["/simulator", t("Симулятор", "Simulator", "Симулятор")], ["/leverage", t("Бот із плечем", "Leverage bot", "Бот с плечом")], ["/history", t("Історія", "History", "История")], ["/settings", t("Налаштування", "Settings", "Настройки")]] as [string, string][]).filter(([href]) => WALLET_ON || href !== "/account");
+  const pages: [string, string][] = ([["/overview", t("Огляд", "Overview", "Обзор")], ["/terminal", t("Термінал", "Terminal", "Терминал")], ["/fresh", t("Нові монети", "New coins", "Новые монеты")], ["/account", t("Сейф", "Vault", "Сейф")], ["/results", t("Перевірка", "Backtest", "Проверка")], ["/simulator", t("Що як", "What-if", "Что если")], ["/leverage", t("Бот із плечем", "Leverage bot", "Бот с плечом")], ["/history", t("Історія", "History", "История")], ["/settings", t("Налаштування", "Settings", "Настройки")]] as [string, string][]).filter(([href]) => WALLET_ON || href !== "/account");
   const phone: [PhoneTab, string, LucideIcon][] = [["chart", t("Графік", "Chart", "График"), CandlestickChart], ["pairs", t("Пари", "Pairs", "Пары"), List], ["ai", t("Бот", "Bot", "Бот"), Sparkles], ["trades", t("Угоди", "Trades", "Сделки"), ArrowLeftRight]];
   const terminal = path === "/terminal";
   const value = view ? vaultValue(view) : 0;
@@ -103,7 +108,7 @@ export function Shell({ children }: { children: ReactNode }) {
                 <span className="hidden items-center gap-2 text-soft xl:flex"><span className={cx("size-2 rounded-full", PHASE_DOT[view.phase])} aria-hidden />{phaseText(t, view.phase)}</span>
                 {WALLET_ON && (
                   <>
-                    <Link href="/account" className="text-right leading-tight text-ink no-underline"><span className="block text-[13px] text-mute">{t("Віртуальний сейф", "Virtual vault", "Виртуальный сейф")}</span><Num value={value} format={(n) => usd(lang, n)} className="font-bold" /></Link>
+                    <Link href="/account" className="text-right leading-tight text-ink no-underline"><span className="block text-[13px] text-mute">{t("Сейф", "Vault", "Сейф")}</span><Num value={value} format={(n) => usd(lang, n)} className="font-bold" /></Link>
                     <button type="button" onClick={() => setPanel("wallet")} aria-label={linked ? t("Гаманець підключено", "Wallet connected", "Кошелёк подключён") : t("Підключити гаманець", "Connect wallet", "Подключить кошелёк")} className="num flex min-h-10 items-center gap-2 rounded-md bg-raised px-3 font-semibold hover:bg-line"><Wallet size={18} className={linked ? "text-gain" : "text-soft"} aria-hidden /><span className="hidden sm:inline">{linked ? `${short(linked.address)}${linked.balance ? ` · ${num(lang, linked.balance.SOL, 3)} SOL` : ""}` : t("Підключити гаманець", "Connect wallet", "Подключить кошелёк")}</span></button>
                   </>
                 )}

@@ -6,6 +6,7 @@ import { apply, type Action } from "../terminal/actions";
 import { ruleProposals } from "../terminal/analyst";
 import * as engine from "../terminal/engine";
 import { aggregate, fillGaps } from "../terminal/indicators";
+import { SCAN_STEPS, scanSize, signalStep, watchlist, type ScanLine, type SignalStep } from "../terminal/scan";
 import { BAR } from "../terminal/signals";
 import { build, pack, unpack } from "../terminal/snapshot";
 import type { Candle, Pair, Trade } from "../terminal/types";
@@ -13,13 +14,20 @@ import { Recording, SOL_MINT, type Phase } from "../terminal/world";
 import { TF_MS, type Backend, type Tf, type View } from "./backend";
 import { newVisit } from "./visit";
 
-const KEY = "tradbot-now-v1";
+/* The first version of the account traded another style by default. Its data stays in the browser under "tradbot-now-v1". */
+const KEY = "tradbot-now-v2";
 const BARS = "tradbot-now-bars-v1";
-/** Limits of the virtual starting sum, in dollars. */
-export const START_RANGE = [100, 10_000] as const;
+/** Limits of the starting balance, in dollars. */
+export const START_RANGE = [100, 100_000] as const;
 /** After a longer silence the prices in between are read from candles first. */
 const AWAY_MS = 180_000;
 
+/** Lines of the scanner kept for the screen. */
+const LINES = 80;
+
+const dayLimit = (usd: number) => Math.max(10, Math.round(usd / 10));
+
+type NewLine = ScanLine extends infer L ? (L extends ScanLine ? Omit<L, "id" | "t"> : never) : never;
 type Saved = { state: engine.State; /** Last moment the stops were watched. */ seen: number };
 
 /**
@@ -57,7 +65,7 @@ export class BrowserBackend implements Backend {
 
   constructor() {
     const old = this.load();
-    this.state = old?.state ?? { ...engine.emptyState(), limits: engine.REBOUND_LIMITS };
+    this.state = old?.state ?? { ...engine.emptyState(), limits: engine.SCAN_LIMITS };
     this.seen = old?.seen ?? Date.now();
     this.resumes = newVisit() && !!this.state.vault && this.state.running;
     this.feed.known = new Set(Object.values(POOLS));
@@ -77,11 +85,18 @@ export class BrowserBackend implements Backend {
     this.every(1_000, "shared", () => this.shared());
     this.every(1_000, "stops", async () => this.watch());
     this.every(2_000, "cycle", () => this.cycle());
-    this.every(30_000, "prices", () => this.prices(this.feed.pairs.map((p) => p.mint)));
-    this.every(10_000, "open", () => this.prices([...this.held(), ...(this.open && Date.now() - this.openAt < 60_000 ? [this.open] : [])]));
+    /* Jupiter allows about 30 calls a minute. The scanner's coins have their own faster call below, so the full list can come half as often. */
+    let round = 0;
+    this.every(30_000, "prices", async () => {
+      if (round++ % 2 && this.state.limits.style === "scan") return;
+      await this.prices(this.feed.pairs.map((p) => p.mint));
+    });
+    /* One call covers all of these, so the coins in work get a new price every five seconds. */
+    this.every(5_000, "open", () => this.prices([...this.held(), ...this.watched().map((p) => p.mint), ...(this.open && Date.now() - this.openAt < 60_000 ? [this.open] : [])]));
     this.every(15_000, "scan", () => this.lab.scan());
     this.every(20_000, "lab", () => this.lab.watch());
-    this.every(300_000, "mark", async () => {
+    this.every(700, "scanner", () => this.step());
+    this.every(60_000, "mark", async () => {
       if (this.state.vault && this.priced() && this.missed === null && this.held().every((m) => this.feed.price.has(m))) this.commit(engine.mark(this.state, this.feed.market()));
     });
     this.every(60_000, "save", async () => this.saveAll());
@@ -109,9 +124,7 @@ export class BrowserBackend implements Backend {
     try {
       const v = JSON.parse(localStorage.getItem(KEY) ?? "null") as Saved | null;
       if (!v) return null;
-      let state = engine.restore(v.state);
-      /* Accounts from before the choice of style get the rebound one: the other two lost clearly more in tests. The style is named on screen and can be changed. */
-      if (state && v.state.limits?.style === undefined) state = { ...state, limits: engine.styled(state.limits, "rebound") };
+      const state = engine.restore(v.state);
       return state && Number.isFinite(v.seen) ? { state, seen: Math.min(v.seen, Date.now()) } : null;
     } catch {
       return null;
@@ -138,6 +151,8 @@ export class BrowserBackend implements Backend {
   };
   private commit(next: engine.State) {
     if (next === this.state) return;
+    const known = new Set(this.state.closed.slice(0, 60).map((c) => c.id));
+    if (this.state.vault) for (const c of next.closed.slice(0, 60).reverse()) if (!known.has(c.id) && !this.state.closed.includes(c)) this.note({ mint: c.mint, sym: c.sym, step: "closed", ok: c.pnl > 0, value: c.pnl, reason: c.reason });
     this.state = next;
     this.save();
     this.changed();
@@ -155,6 +170,8 @@ export class BrowserBackend implements Backend {
     this.changed();
     await this.prices(this.feed.pairs.map((p) => p.mint));
     await this.feed.findPools();
+    /* Candles of the scanner's coins come first, SOL at the very head. */
+    for (const p of [...this.watched()].reverse()) if (this.feed.needsHistory(p.mint)) this.feed.want(p.mint);
   }
   private async prices(mints: string[]) {
     const before = this.feed.price.size;
@@ -190,7 +207,7 @@ export class BrowserBackend implements Backend {
       const mint = this.feed.queue.shift()!;
       const isNew = this.feed.needsHistory(mint);
       const res = await fetch(`/api/history?mint=${mint}`).catch(() => null);
-      if (res?.ok && this.feed.accept(mint, (await res.json()) as Candle[])) this.arrived(mint, isNew);
+      if (res?.status === 200 && this.feed.accept(mint, (await res.json()) as Candle[])) this.arrived(mint, isNew);
       else {
         if (this.feed.needsHistory(mint) || !isNew) this.feed.want(mint);
         this.sharedAt = Date.now() + 13_000;
@@ -232,11 +249,80 @@ export class BrowserBackend implements Backend {
     this.commit(checkTail(this.state, this.feed.market(), open, (mint) => this.feed.tracks.get(mint)?.bars.find((b) => b.t === tail.bar)));
   }
 
+  private watched = () => (this.state.limits.style === "scan" ? watchlist(this.feed.pairs) : []);
+  private lines: ScanLine[] = [];
+  private count = 0;
+  private note(line: NewLine) {
+    this.lines = [{ ...line, id: ++this.count, t: Date.now() } as ScanLine, ...this.lines].slice(0, LINES);
+  }
+  /** The coin being looked at and the next check for it. */
+  private at: { mint: string; step: "price" | SignalStep | "cost" } | null = null;
+  private last = "";
+  /** The scanner: one check at a time, coin after coin, on what is known at that moment. */
+  private async step() {
+    const { state: s } = this;
+    if (s.limits.style !== "scan" || !s.vault || !s.running || this.missed !== null || !this.priced() || Date.now() < s.pausedUntil) return void (this.at = null);
+    if (!this.at) {
+      const ready = this.watched().filter((p) => this.feed.feature(p.mint) && this.feed.price.has(p.mint));
+      if (!ready.length) return;
+      this.last = ready[(ready.findIndex((p) => p.mint === this.last) + 1) % ready.length].mint;
+      this.at = { mint: this.last, step: "price" };
+    }
+    const { mint, step } = this.at;
+    const m = this.feed.market();
+    const q = m.quote(mint);
+    this.at = null;
+    if (!q?.features) return;
+    const who = { mint, sym: q.sym };
+    const held = s.positions.find((p) => p.mint === mint);
+    if (held) this.note({ ...who, step: "held", ok: true, value: (held.units * q.price) / held.cost - 1 });
+    else if (step === "price") {
+      const ok = m.now - q.at <= engine.STALE_MS;
+      this.note({ ...who, step, ok, value: q.price });
+      if (ok) this.at = { mint, step: SCAN_STEPS[0] };
+    } else if (step !== "cost") {
+      const r = signalStep(step, q.features);
+      this.note({ ...who, step, ...r });
+      if (r.ok) this.at = { mint, step: SCAN_STEPS[SCAN_STEPS.indexOf(step) + 1] ?? "cost" };
+    } else await this.enter(mint);
+    this.changed();
+  }
+  /** Asks for a real quote, then lets the engine check the trade and open it. */
+  private async enter(mint: string) {
+    await Promise.race([this.feed.depthOf(mint, 10 * 60_000).catch(() => null), new Promise((r) => setTimeout(r, 10_000))]);
+    /* The person may have stopped the bot or the prices may have gone while the quote was on its way. */
+    const { state: s } = this;
+    if (this.gone || !s.vault || !s.running || s.limits.style !== "scan" || this.missed !== null || !this.priced()) return;
+    const m = this.feed.market();
+    const q = m.quote(mint);
+    const pair = this.feed.pairs.find((p) => p.mint === mint);
+    if (!q?.features || !pair) return;
+    const who = { mint, sym: q.sym };
+    const value = engine.equity(s, m);
+    const size = scanSize(s.limits, value, s.vault.USDC);
+    const cost = q.impact("buy", size);
+    const ok = cost * 100 <= s.limits.maxSlippagePct;
+    this.note({ ...who, step: "cost", ok, value: cost });
+    if (!ok) return;
+    const proposals = ruleProposals([{ pair: { ...pair, price: q.price }, f: q.features, spreadPct: cost * 100, held: false }], value, s.limits);
+    if (proposals[0].action !== "buy") return;
+    const next = engine.runCycle(s, s.lastCycle + 0.0001, "rules", proposals, m);
+    const [d] = next.decisions;
+    if (d.outcome === "opened") {
+      this.note({ ...who, step: "opened", ok: true, value: d.sizeUsd });
+      return this.commit(next);
+    }
+    this.note({ ...who, step: "blocked", ok: false, why: d.checks.filter((c) => !c.ok).map((c) => c.id) });
+    /* The scanner comes back every minute or so. The journal needs the same refusal only once in a while. */
+    const before = s.decisions.find((x) => x.mint === mint);
+    if (before?.outcome !== "blocked" || m.now - before.t > BAR) this.commit(next);
+  }
+
   /** Every quarter hour, half a minute after the candle closes, so that each pair has a price from the new one. */
   private async cycle() {
     const now = Date.now();
     const cycle = Math.floor(now / BAR);
-    if (!this.state.running || this.missed !== null || !this.priced() || cycle <= this.state.lastCycle || now % BAR < 35_000) return;
+    if (this.state.limits.style === "scan" || !this.state.running || this.missed !== null || !this.priced() || cycle <= this.state.lastCycle || now % BAR < 35_000) return;
     this.turn = this.turn.then(() => this.decide(cycle)).catch(() => {});
     await this.turn;
   }
@@ -248,8 +334,8 @@ export class BrowserBackend implements Backend {
       const asked = this.asked;
       if (!asked.size) return;
       this.asked = new Set();
-      const { running, lastCycle } = this.state;
-      if (!running || this.gone || this.missed !== null || !this.priced() || !this.feed.feature(SOL_MINT) || Math.floor(Date.now() / BAR) > lastCycle) return;
+      const { running, lastCycle, limits } = this.state;
+      if (limits.style === "scan" || !running || this.gone || this.missed !== null || !this.priced() || !this.feed.feature(SOL_MINT) || Math.floor(Date.now() / BAR) > lastCycle) return;
       await this.decide(lastCycle + 0.0001, asked.has("") ? undefined : asked);
     }).catch(() => {});
   }
@@ -281,11 +367,11 @@ export class BrowserBackend implements Backend {
     if (!s.vault || !s.running) return "off";
     if (this.thinking) return "think";
     if (Date.now() < s.pausedUntil) return "wait";
-    return s.positions.length ? "hold" : "scan";
+    return s.positions.length && s.limits.style !== "scan" ? "hold" : "scan";
   }
   private changed() {
     if (!this.feed.pairs.length && !this.problems.size) return;
-    this.current = { mode: "live", now: Date.now(), rows: this.feed.rows(), state: this.state, phase: this.phase(), analyst: "rules", problem: this.gone ? "elsewhere" : this.priced() || Date.now() - this.born < 25_000 ? null : ([...this.problems.values()][0] ?? "prices"), pending: this.feed.pending };
+    this.current = { mode: "live", now: Date.now(), rows: this.feed.rows(), state: this.state, phase: this.phase(), analyst: "rules", problem: this.gone ? "elsewhere" : this.priced() || Date.now() - this.born < 25_000 ? null : ([...this.problems.values()][0] ?? "prices"), pending: this.feed.pending, scan: this.state.limits.style === "scan" ? this.lines : undefined };
     this.listeners.forEach((f) => f());
   }
   /** Another tab has taken the account over, or the page moves to other data. */
@@ -300,11 +386,18 @@ export class BrowserBackend implements Backend {
     if (why) this.changed();
   }
 
-  /** Opens the visitor's account at the current price. Its history begins at this moment. */
-  begin(amount: number, style: engine.Style = "rebound") {
-    if (this.gone || this.state.vault || !this.priced() || !(amount >= START_RANGE[0] && amount <= START_RANGE[1])) throw new Error("not ready");
+  /** Current SOL price, or null while there is none fresh enough. */
+  solPrice = () => (this.priced() ? this.feed.price.get(SOL_MINT)!.v : null);
+  /** Opens the visitor's account with this many dollars and starts the bot. Its history begins at this moment. */
+  begin(usd: number) {
+    if (this.gone || this.state.vault || !this.priced() || !(usd >= START_RANGE[0] && usd <= START_RANGE[1])) throw new Error("not ready");
     const m = this.feed.market();
-    this.commit({ ...engine.deposit({ ...engine.emptyState(), limits: engine.styled(this.state.limits, style) }, "USDC", amount, m), running: true, lastCycle: Math.floor(m.now / BAR) });
+    const { limits } = this.state;
+    const empty = engine.emptyState();
+    /* A daily limit in dollars means little until the balance is known, so it starts at a tenth of it. */
+    const own = limits.style === "scan" && limits.maxDailyLossUsd === engine.SCAN_LIMITS.maxDailyLossUsd ? { ...limits, maxDailyLossUsd: dayLimit(usd) } : limits;
+    this.lines = [];
+    this.commit({ ...engine.deposit({ ...empty, wallet: { ...empty.wallet, USDC: Math.max(empty.wallet.USDC, usd) }, limits: own }, "USDC", usd, m), running: true, lastCycle: Math.floor(m.now / BAR) });
     this.look();
   }
 
@@ -315,7 +408,10 @@ export class BrowserBackend implements Backend {
   }
   async act(a: Action) {
     if (this.gone || !this.priced() || this.missed !== null) throw new Error("not ready");
+    const { limits, moves } = this.state;
     this.commit(apply(this.state, a, this.feed.market()));
+    /* The daily limit that followed the old balance will follow the new one. */
+    if (a.type === "reset" && moves.length && limits.maxDailyLossUsd === dayLimit(moves[moves.length - 1].usd)) this.commit({ ...this.state, limits: { ...limits, maxDailyLossUsd: engine.PRESET[limits.style].maxDailyLossUsd } });
   }
   candles(mint: string, tf: Tf): Candle[] | null {
     if (this.open !== mint) {

@@ -70,7 +70,7 @@ export function Simulator() {
   const sim = useMemo(() => { void seed; return run(wr / 100, rr, lev, n, risk / 100, quick); }, [wr, rr, lev, n, risk, quick, seed]);
 
   const pct = (x: number, d = 2) => (x > 0 ? "+" : "") + (x * 100).toFixed(d) + "%";
-  const SIM = t("СИМУЛЯЦІЯ", "SIMULATION", "СИМУЛЯЦИЯ");
+  const SIM = t("ЩО ЯК", "WHAT-IF", "ЧТО ЕСЛИ");
 
   const control = (label: string, value: string, el: React.ReactNode) => (
     <div>
@@ -80,7 +80,7 @@ export function Simulator() {
   );
 
   return (
-    <Page title={t("Симулятор «що як»", "What-if simulator", "Симулятор «что если»")}>
+    <Page title={t("Калькулятор «що як»", "What-if calculator", "Калькулятор «что если»")}>
       <div className="mb-4 flex items-center gap-2 rounded-xl border px-4 py-2.5 text-[13.5px] font-semibold" style={{ borderColor: "var(--amber, #ffcf6a)", color: "var(--amber, #ffcf6a)", background: "rgba(255,207,106,.12)" }}>
         ⚠ {t("Цифри вигадані з обраних припущень — це не результати бота і не прогноз.", "The figures are invented from the chosen assumptions — not the bot's results and not a forecast.", "Цифры выдуманы из выбранных допущений — это не результаты бота и не прогноз.")}
       </div>

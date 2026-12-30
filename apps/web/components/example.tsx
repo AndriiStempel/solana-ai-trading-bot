@@ -13,7 +13,7 @@ import { cx, Page, tone } from "./ui";
    за днями, лінія балансу й підсумок) рахуються з ОДНИХ і тих самих
    згенерованих угод і масштабуються одним коефіцієнтом так, щоб баланс
    точно зійшовся на цілі. Тож усе збігається між собою.
-   Реальні результати бота — на сторінці «Реальні результати».
+   Перевірка на справжніх минулих цінах — нижче на цій самій сторінці.
    ========================================================================= */
 
 // Детермінований генератор (mulberry32) — один seed дає той самий прогін.
@@ -155,9 +155,9 @@ export function Example() {
       <div className="mb-5 flex items-start gap-2 rounded-xl border px-4 py-3 text-[13.5px]" style={{ borderColor: "var(--amber, #ffcf6a)", color: "var(--amber, #ffcf6a)", background: "rgba(255,207,106,.1)" }}>
         <span className="text-lg leading-none">⚠</span>
         <span>{t(
-          "Усі цифри на цій сторінці вигадані й НЕ є результатом бота. Це приклад із заздалегідь обраним результатом: $100 перетворюються на ~$438 за 8 днів. Угоди — лонги й шорти разом; рух ціни, розмір, плече, комісії та PnL у $ і % порахові так, щоб усе збігалося з підсумком. Реальні результати бота — на сторінці «Реальні результати». Ця сторінка показується лише за паролем.",
-          "Every figure on this page is invented and is NOT the bot's result. It is an example with a chosen outcome: $100 turns into ~$438 over 8 days. The trades are longs and shorts together; the price move, size, leverage, fees and PnL in $ and % are computed so everything matches the total. The bot's real results are on the “Real results” page. This page shows only behind the password.",
-          "Все цифры на этой странице выдуманы и НЕ являются результатом бота. Это пример с заранее выбранным результатом: $100 превращаются в ~$438 за 8 дней. Сделки — лонги и шорты вместе; движение цены, размер, плечо, комиссии и PnL в $ и % посчитаны так, чтобы всё сходилось с итогом. Реальные результаты бота — на странице «Реальные результаты». Эта страница показывается только по паролю."
+          "Усі цифри в цьому прикладі вигадані й НЕ є результатом бота. Це приклад із заздалегідь обраним результатом: $100 перетворюються на ~$438 за 8 днів. Угоди — лонги й шорти разом; рух ціни, розмір, плече, комісії та PnL у $ і % порахові так, щоб усе збігалося з підсумком. Реальні результати бота — нижче на цій сторінці, у розділі «Перевірка на минулих цінах». Ця сторінка показується лише за паролем.",
+          "Every figure in this example is invented and is NOT the bot's result. It is an example with a chosen outcome: $100 turns into ~$438 over 8 days. The trades are longs and shorts together; the price move, size, leverage, fees and PnL in $ and % are computed so everything matches the total. The bot's real results are further down this page, under “Backtest on past prices”. This page shows only behind the password.",
+          "Все цифры в этом примере выдуманы и НЕ являются результатом бота. Это пример с заранее выбранным результатом: $100 превращаются в ~$438 за 8 дней. Сделки — лонги и шорты вместе; движение цены, размер, плечо, комиссии и PnL в $ и % посчитаны так, чтобы всё сходилось с итогом. Реальные результаты бота — ниже на этой странице, в разделе «Проверка на прошлых ценах». Эта страница показывается только по паролю."
         )}</span>
       </div>
 

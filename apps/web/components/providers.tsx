@@ -104,13 +104,13 @@ export function Providers({ children, hosted = false, framed = false, ask = null
     if (source === "live" && hosted) {
       const b = new BrowserBackend();
       start(b);
-      if (b.resumes) say("plain", tr.current("Бот продовжує торгувати на поточних цінах. Гроші віртуальні.", "The bot goes on trading at current prices. The money is virtual.", "Бот продолжает торговать по текущим ценам. Деньги виртуальные."));
+      if (b.resumes) say("plain", tr.current("Бот продовжує торгувати на поточних цінах. Режим Paper Trading.", "The bot goes on trading at current prices in Paper Trading mode.", "Бот продолжает торговать по текущим ценам. Режим Paper Trading."));
     } else if (source === "live") start(new LiveBackend());
     else recording(snapshotUrl).then((rec) => {
       if (!live) return;
       const b = new ReplayBackend(rec);
       start(b);
-      if (b.greets) say("plain", tr.current("Бот запустився і торгує на записі ринку. Гроші віртуальні.", "The bot has started and trades on a market recording. The money is virtual.", "Бот запустился и торгует на записи рынка. Деньги виртуальные."));
+      if (b.greets) say("plain", tr.current("Бот запустився і торгує на записі ринку. Режим Paper Trading.", "The bot has started and trades on a market recording in Paper Trading mode.", "Бот запустился и торгует на записи рынка. Режим Paper Trading."));
     }).catch(() => live && setFailed(true));
     return () => {
       live = false;

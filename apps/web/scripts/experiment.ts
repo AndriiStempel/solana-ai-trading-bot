@@ -111,7 +111,7 @@ const run = (rec: Recording, rules: Rules, limits: Limits): Outcome => {
   const month = (t: number) => new Date(t).toISOString().slice(0, 7);
   const ends = [...new Map(curve.map((c) => [month(c.t), c.bot])).values()];
   const months = ends.map((v, i) => v - (i ? ends[i - 1] : curve[0].bot)).filter((x) => x !== 0);
-  return { avgWin: mean(shares.filter((x) => x > 0)), avgLoss: mean(shares.filter((x) => x <= 0)), months: [months.filter((x) => x > 0).length, months.length], ret, hold, drawdown, trades, wins, costs, quality: quality(hourly, pnl), from, to, review: review(closed), strategies: { trend: tally("trend"), range: tally("range"), rebound: tally("rebound") }, luck: luck(closed), curve: curve.filter((_, i) => i % step === 0 || i === curve.length - 1).map((c) => ({ t: c.t, bot: Math.round(c.bot), hold: Math.round(c.hold) })) };
+  return { avgWin: mean(shares.filter((x) => x > 0)), avgLoss: mean(shares.filter((x) => x <= 0)), months: [months.filter((x) => x > 0).length, months.length], ret, hold, drawdown, trades, wins, costs, quality: quality(hourly, pnl), from, to, review: review(closed), strategies: { scan: tally("scan"), trend: tally("trend"), range: tally("range"), rebound: tally("rebound") }, luck: luck(closed), curve: curve.filter((_, i) => i % step === 0 || i === curve.length - 1).map((c) => ({ t: c.t, bot: Math.round(c.bot), hold: Math.round(c.hold) })) };
 };
 /** The rest after losses came last, so the older runs stay as they were. */
 const UNGUARDED = { ...RULES, guards: false };

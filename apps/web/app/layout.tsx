@@ -9,7 +9,7 @@ import { Providers } from "@/components/providers";
 
 export const metadata: Metadata = {
   title: { default: "AI Trading Bot", template: "%s · AI Trading Bot" },
-  description: "A terminal that scans 200 Solana pairs and trades virtual money at real prices.",
+  description: "A terminal that scans Solana pairs at live prices in Paper Trading mode.",
 };
 export const viewport: Viewport = { width: "device-width", initialScale: 1, viewportFit: "cover", themeColor: "#130e1a" };
 
