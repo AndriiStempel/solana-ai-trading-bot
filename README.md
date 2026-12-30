@@ -159,7 +159,7 @@ npm run typecheck
 npm test               # гроші, ризик-модуль, виходи, відсутність підглядання в майбутнє, відповіді AI
 npm run build
 npx playwright install chromium
-HOSTED=1 npm run build && npm run e2e   # пароль сайту для тестів задає playwright.config.ts; комп'ютер і телефон 360 px; джерела даних замінено записом
+HOSTED=1 npm run build && npm run e2e   # комп'ютер і телефон 360 px; джерела даних замінено записом
 ```
 
 `npm run preview` збирає сторінку без сервера в `dist/preview`.
