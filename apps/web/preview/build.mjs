@@ -25,7 +25,7 @@ writeFileSync(
 <head>
 <meta charset="utf-8">
 <title>AI Trading Bot</title>
-<meta name="claude:search" content="Trading terminal for Solana, similar in density to an exchange screen. Plays a recording of real prices for 200 pairs while a bot trades virtual money. Shows candlestick charts with indicators and AI marks, estimated market depth, a radar map of all pairs, open positions, a decision log, a vault with deposits and withdrawals, and a backtest against holding SOL. Dark aubergine theme with peach and violet, in Ukrainian and English.">
+<meta name="claude:search" content="Trading terminal for Solana, similar in density to an exchange screen. Plays a recording of real prices for 200 pairs while a bot trades in Paper Trading mode. Shows candlestick charts with indicators and AI marks, estimated market depth, a radar map of all pairs, open positions, a decision log, a vault with deposits and withdrawals, and a backtest against holding SOL. Dark aubergine theme with peach and violet, in Ukrainian and English.">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Fira+Sans+Condensed:wght@400;600;700&family=Unbounded:wght@400..600&display=swap">
 <style>${css}</style>
@@ -37,4 +37,4 @@ writeFileSync(
 </html>
 `,
 );
-for (const f of ["snapshot.json", "experiment.json"]) copyFileSync(`public/${f}`, `dist/preview/${f}`);
+for (const f of ["snapshot.json", "experiment.json", "window-shorts.json"]) copyFileSync(`public/${f}`, `dist/preview/${f}`);

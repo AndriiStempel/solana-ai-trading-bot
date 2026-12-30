@@ -71,7 +71,7 @@ function MoneyFlow({ kind, view }: { kind: "deposit" | "withdraw"; view: View })
 
   const review = () => {
     if (!ok) return;
-    const fee = { label: t("Комісія мережі", "Network fee", "Комиссия сети"), value: t("0 у симуляції", "0 in the simulation", "0 в симуляции") };
+    const fee = { label: t("Комісія мережі", "Network fee", "Комиссия сети"), value: t("0 у Paper Trading", "0 in Paper Trading", "0 в Paper Trading") };
     if (kind === "deposit") {
       setDraft({ title: t("Перевірте поповнення", "Review your deposit", "Проверьте пополнение"), rows: [{ label: t("Сума", "Amount", "Сумма"), value: `${num(lang, n!, 6)} ${sym}` }, { label: t("Куди", "To", "Куда"), value: t("Ваш віртуальний сейф", "Your virtual vault", "Ваш виртуальный сейф") }, fee], note: t("Вивести кошти можна будь-коли, навіть коли бот працює.", "You can withdraw at any time, even while the bot is running.", "Вывести средства можно в любой момент, даже когда бот работает."), action: { type: "deposit", sym, amount: n! }, done: t("Кошти в сейфі.", "The funds are in the vault.", "Средства в сейфе.") });
     } else if (all) {
@@ -110,7 +110,7 @@ function MoneyFlow({ kind, view }: { kind: "deposit" | "withdraw"; view: View })
         <Rows rows={d.rows} />
         <p className="text-soft">{d.note}</p>
         <div className="mt-4 grid grid-cols-2 gap-3"><Button look="quiet" onClick={() => setStep("form")}>{t("Назад", "Back", "Назад")}</Button><Button onClick={() => setStep(0)}>{t("Підписати", "Sign", "Подписать")}</Button></div>
-        <p className="mb-0 text-sm text-mute">{t("Це симуляція підпису. Справжній гаманець запиту не отримає.", "This signature is simulated. Your real wallet receives no request.", "Это симуляция подписи. Настоящий кошелёк запроса не получит.")}</p>
+        <p className="mb-0 text-sm text-mute">{t("Paper Trading: справжній гаманець запиту не отримає.", "Paper Trading: your real wallet receives no request.", "Paper Trading: настоящий кошелёк запроса не получит.")}</p>
       </>
     );
   }
@@ -159,7 +159,7 @@ function WalletBody() {
   const [error, setError] = useState(false);
   const [busy, setBusy] = useState("");
   useEffect(() => onWallets(() => again((n) => n + 1)), []);
-  if (framed) return <p className="m-0">{t("У цьому демо Phantom не відкриється: сторінка працює всередині Claude, а гаманець бачить лише сайти з власною адресою. На розміщеному сайті ця кнопка відкриє Phantom.", "Phantom cannot open in this demo: the page runs inside Claude, and a wallet only sees sites with their own address. On the hosted site this button opens Phantom.", "В этом демо Phantom не откроется: страница работает внутри Claude, а кошелёк видит только сайты с собственным адресом. На размещённом сайте эта кнопка откроет Phantom.")}</p>;
+  if (framed) return <p className="m-0">{t("На цій сторінці Phantom не відкриється: сторінка працює всередині Claude, а гаманець бачить лише сайти з власною адресою. На розміщеному сайті ця кнопка відкриє Phantom.", "Phantom cannot open here: the page runs inside Claude, and a wallet only sees sites with their own address. On the hosted site this button opens Phantom.", "На этой странице Phantom не откроется: страница работает внутри Claude, а кошелёк видит только сайты с собственным адресом. На размещённом сайте эта кнопка откроет Phantom.")}</p>;
   if (linked) {
     const { balance, address, failed } = linked;
     return (

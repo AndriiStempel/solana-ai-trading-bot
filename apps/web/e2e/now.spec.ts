@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 import { expect, test, type BrowserContext, type Page } from "@playwright/test";
 import * as engine from "@/lib/terminal/engine";
+import { signals, watchlist } from "@/lib/terminal/scan";
 import { BAR } from "@/lib/terminal/signals";
 import type { Snapshot } from "@/lib/terminal/snapshot";
 import type { Candle } from "@/lib/terminal/types";
@@ -33,15 +34,26 @@ async function play(context: BrowserContext, w: World) {
   });
 }
 const history = (now: number) => (m: string) => rec.tracks.get(m)?.bars.filter((b) => b.t + BAR <= now) ?? [];
-async function begin(page: Page, sum?: string, style?: string) {
-  const box = page.getByRole("dialog", { name: "З якої суми почнемо?" });
+const TITLE = "Введіть стартовий баланс (USD / SOL)";
+/** Launches the terminal. Another style than the scanner is chosen in the settings first. */
+async function begin(page: Page, sum?: string, style?: RegExp) {
+  if (style) {
+    await page.goto("/settings");
+    await page.getByRole("button", { name: style }).click();
+    await expect(async () => {
+      await page.getByRole("button", { name: "Зберегти" }).click();
+      expect((await saved(page)).limits.style).not.toBe("scan");
+    }).toPass();
+    await page.goto("/terminal");
+  }
+  const box = page.getByRole("dialog", { name: TITLE });
   await expect(box).toBeVisible();
-  if (sum) await box.getByLabel("Стартова сума").fill(sum);
-  if (style) await box.getByRole("button", { name: style }).click();
-  await box.getByRole("button", { name: /Запустити бота з/ }).click();
+  if (sum) await box.getByLabel("Стартовий баланс").fill(sum);
+  await box.getByRole("button", { name: "Запустити термінал" }).click();
   await expect(box).toBeHidden();
+  await expect(page).toHaveURL(/terminal/);
 }
-const saved = (page: Page) => page.evaluate(() => JSON.parse(localStorage.getItem("tradbot-now-v1")!).state) as Promise<engine.State>;
+const saved = (page: Page) => page.evaluate(() => JSON.parse(localStorage.getItem("tradbot-now-v2")!).state) as Promise<engine.State>;
 
 test("наживо: рахунок починається зараз, бот сам купує, а закрита вкладка не ховає стоп", async ({ page, context }) => {
   test.setTimeout(90_000);
@@ -49,20 +61,21 @@ test("наживо: рахунок починається зараз, бот с�
   await page.clock.install({ time: T + MIN });
   await play(context, { now: T, bars: history(T), price: (m) => rec.quotePrice(m, T) });
   await page.goto("/overview");
-  const box = page.getByRole("dialog", { name: "З якої суми почнемо?" });
+  const box = page.getByRole("dialog", { name: TITLE });
   await expect(box).toBeVisible();
-  for (const bad of ["99", "10001", "abc", ""]) {
-    await box.getByLabel("Стартова сума").fill(bad);
-    await expect(box.getByRole("button", { name: "Запустити бота", exact: true })).toBeDisabled();
+  for (const bad of ["99", "100001", "abc", ""]) {
+    await box.getByLabel("Стартовий баланс").fill(bad);
+    await expect(box.getByRole("button", { name: "Запустити термінал" })).toBeDisabled();
   }
-  await box.getByRole("button", { name: /5.000/ }).click();
-  await expect(box.getByText("Планета")).toBeVisible();
-  await box.getByLabel("Вибрати суму").press("End");
-  await expect(box.getByText("Зоря")).toBeVisible();
-  expect(await page.evaluate(() => localStorage.getItem("tradbot-now-v1") && JSON.parse(localStorage.getItem("tradbot-now-v1")!).state.vault)).toBeNull();
-  await begin(page, "8000", "Обережний тренд");
+  await box.getByRole("button", { name: "$5k" }).click();
+  await expect(box.getByLabel("Стартовий баланс")).toHaveValue("5000");
+  await box.getByRole("button", { name: "SOL", exact: true }).click();
+  await expect(box.getByText(/1 SOL = \$/)).toBeVisible();
+  expect(await page.evaluate(() => localStorage.getItem("tradbot-now-v2") && JSON.parse(localStorage.getItem("tradbot-now-v2")!).state.vault)).toBeNull();
+  await begin(page, "8000", /^Обережний тренд/);
   await expect(page.getByText("Наживо", { exact: true })).toBeVisible();
   await expect(page.getByText("Запис реального ринку")).toHaveCount(0);
+  await page.locator('a[href="/overview"]:visible').first().click();
   /* Quotes never answer here, so up to two decisions wait their full 10 s. */
   await expect(page.getByText(/^[1-9]\d* з 18$/)).toBeAttached({ timeout: 30_000 });
   const s = await saved(page);
@@ -99,7 +112,8 @@ test("наживо: без цін бот не торгує і каже про ц
   await play(context, world);
   await page.goto("/overview");
   await begin(page);
-  await expect(page.getByTestId("total").or(page.getByTestId("profit"))).toHaveText("$0,00");
+  await expect(page.getByTestId("total-pnl")).toContainText("$0,00");
+  await expect(page.getByTestId("paper")).toBeVisible();
   world.down = true;
   await page.clock.fastForward(3 * MIN);
   await expect(page.getByText(/За застарілими цінами бот не торгує/)).toBeAttached();
@@ -114,8 +128,8 @@ test("наживо: друга вкладка забирає бота собі",
   await page.goto("/overview");
   await begin(page, "250");
   const second = await context.newPage();
-  await second.goto("/overview");
-  await expect(second.getByText(/у сейфі \$250/)).toBeVisible();
+  await second.goto("/terminal");
+  await expect(second.getByTestId("equity")).toContainText("$250");
   await expect(page.getByText(/Бот працює в іншій вкладці/)).toBeAttached();
   await expect(second.getByText(/Бот працює в іншій вкладці/)).toHaveCount(0);
 });
@@ -127,12 +141,12 @@ test("наживо: вікно не чекає на ціни, а бот стар
   const gate = new Promise<void>((r) => (open = r));
   await context.route("https://api.jup.ag/price/**", async (r) => (await gate, r.fallback()));
   await page.goto("/overview");
-  const box = page.getByRole("dialog", { name: "З якої суми почнемо?" });
-  await box.getByRole("button", { name: /Запустити бота з/ }).click();
-  await expect(box.getByRole("button", { name: "Отримую свіжі ціни…" })).toBeVisible();
+  const box = page.getByRole("dialog", { name: TITLE });
+  await box.getByRole("button", { name: "Запустити термінал" }).click();
+  await expect(box.getByRole("button", { name: "Отримую поточні ціни…" })).toBeVisible();
   open();
   await expect(box).toBeHidden();
-  await expect(page.getByText(/у сейфі \$1/)).toBeVisible();
+  await expect(page.getByTestId("equity")).toContainText(/\$1.000/);
 });
 
 test("нові монети: окремий рахунок купує лише після шести перевірок і дає продати вручну", async ({ page, context }) => {
@@ -171,7 +185,7 @@ for (let t = rec.start; t < rec.end && !R; t += 4 * BAR) {
   const hit = [...rec.tracks.values()].find((x) => !x.pair.block && x.pair.mint !== SOL_MINT && (rec.feature(x, now)?.drop ?? 0) <= -3);
   if (hit) [R, fallen] = [now, hit.pair.mint];
 }
-test("наживо: типовий стиль сам купує після різкого падіння", async ({ page, context }) => {
+test("наживо: стиль «Відскок» сам купує після різкого падіння", async ({ page, context }) => {
   test.skip(!R, "no such fall in the recording");
   await page.addInitScript(() => localStorage.setItem("tradbot-prefs-v3", '{"source":"live","language":"uk"}'));
   await page.clock.install({ time: R + MIN });
@@ -185,7 +199,7 @@ test("наживо: типовий стиль сам купує після рі�
     return r.fulfill({ json: { outAmount: String(Math.round(out)) } });
   });
   await page.goto("/overview");
-  await begin(page, "8000");
+  await begin(page, "8000", /^Відскок/);
   await expect.poll(async () => (await saved(page)).positions.find((p) => p.mint === fallen)?.strategy, { timeout: 40_000 }).toBe("rebound");
 });
 
@@ -206,4 +220,40 @@ test("ордербук: справжні заявки біля ціни, дал�
   await expect(page.getByRole("list", { name: "Заявки на продаж" })).toContainText("Manifest");
   await expect(page.getByText("Phoenix: заявки є, але далеко від ціни.")).toBeVisible();
   await expect(page.getByText("OpenBook: для цієї пари заявок немає.")).toBeVisible();
+});
+
+/* The first moment at which at least three coins of the scanner's round give a signal. */
+let S = 0;
+for (let t = rec.start + BAR; t < rec.end && !S; t += BAR) if (watchlist(rec.snap.pairs).filter((p) => { const f = rec.feature(rec.tracks.get(p.mint)!, t); return f && signals(f); }).length >= 3) S = t;
+test("наживо: сканер сам купує за налаштуваннями, а ціль і стоп закривають угоду за ринком", async ({ page, context }) => {
+  test.setTimeout(120_000);
+  const errors: string[] = [];
+  page.on("pageerror", (e) => errors.push(e.message));
+  await page.addInitScript(() => localStorage.setItem("tradbot-prefs-v3", '{"source":"live","language":"uk"}'));
+  await page.clock.install({ time: S + MIN });
+  const move: Record<string, number> = {};
+  await play(context, { now: S, bars: history(S), price: (m) => { const p = rec.quotePrice(m, S); return p && p * (move[m] ?? 1); } });
+  await page.goto("/");
+  await page.getByRole("link", { name: "Відкрити термінал" }).first().click();
+  await begin(page, "10000");
+  await expect(page.getByTestId("paper")).toHaveText("Paper Trading");
+  await expect.poll(async () => (await saved(page)).positions.length, { timeout: 70_000 }).toBeGreaterThan(1);
+  const { positions, limits } = await saved(page);
+  for (const p of positions) {
+    expect(p.strategy).toBe("scan");
+    expect(p.cost).toBeGreaterThan(900);
+    expect(p.take / p.quoted).toBeCloseTo(1 + limits.takePct / 100, 6);
+    expect(p.stop / p.quoted).toBeCloseTo(1 - limits.stopPct / 100, 6);
+  }
+  const [up, down] = positions;
+  move[up.mint] = 1.06;
+  move[down.mint] = 0.95;
+  await expect.poll(async () => (await saved(page)).closed.filter((c) => [up.id, down.id].includes(c.id)).map((c) => `${c.sym} ${c.reason} ${c.pnl > 0}`).sort(), { timeout: 20_000 }).toEqual([`${up.sym} take true`, `${down.sym} stop false`].sort());
+  /* What the bar shows adds up to what the account holds. */
+  const s = await saved(page);
+  expect(s.tally).toMatchObject({ won: s.closed.filter((c) => c.pnl > 0).length, lost: s.closed.filter((c) => c.pnl <= 0).length });
+  if (page.viewportSize()!.width < 1100) await page.locator("nav").getByText("Бот", { exact: true }).last().click();
+  await expect(page.getByTestId("scan").getByRole("listitem").filter({ hasText: "Take-profit" })).toHaveCount(1);
+  await expect(page.getByTestId("scan").getByRole("listitem").filter({ hasText: "Аналізую об'єм" }).first()).toBeAttached();
+  expect(errors).toEqual([]);
 });

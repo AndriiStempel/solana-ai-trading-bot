@@ -130,13 +130,15 @@ export function Core({ radar = false, onPick, className }: { radar?: boolean; on
 
   useEffect(() => {
     const el = canvas.current!;
+    /* Held here: the observer can still fire after React has cleared the ref on leaving the page. */
+    const host = box.current!;
     const g = el.getContext("2d")!;
     let raf = 0;
     let w = 0;
     let h = 0;
     let last = 0;
     const size = () => {
-      const b = box.current!.getBoundingClientRect();
+      const b = host.getBoundingClientRect();
       const dpr = Math.min(2, devicePixelRatio || 1);
       [w, h] = [b.width, b.height];
       el.width = Math.round(w * dpr);
@@ -251,7 +253,7 @@ export function Core({ radar = false, onPick, className }: { radar?: boolean; on
       raf = requestAnimationFrame(loop);
     };
     const watch = new ResizeObserver(size);
-    watch.observe(box.current!);
+    watch.observe(host);
     size();
     let slow: ReturnType<typeof setInterval> | undefined;
     if (still) slow = setInterval(() => draw(0), 1_000);

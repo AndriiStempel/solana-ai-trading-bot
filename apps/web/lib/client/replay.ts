@@ -60,7 +60,8 @@ export class ReplayBackend implements Backend {
   private load(): { now: number; state: engine.State } | null {
     try {
       const v = JSON.parse(localStorage.getItem(KEY) ?? "null");
-      return v?.id === this.rec.end && v.state?.version === 4 && v.now >= this.rec.start && v.now <= this.rec.end ? v : null;
+      const state = v?.id === this.rec.end && v.now >= this.rec.start && v.now <= this.rec.end ? engine.restore(v.state) : null;
+      return state ? { now: v.now, state } : null;
     } catch {
       return null;
     }

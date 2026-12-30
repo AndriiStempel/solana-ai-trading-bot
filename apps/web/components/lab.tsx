@@ -24,7 +24,7 @@ export function LabPanel({ backend }: { backend: BrowserBackend }) {
       <section className="rounded-xl bg-panel p-5 sm:p-6">
         <h2 className={h2}>{t("Окремий рахунок для нових монет", "A separate account for new coins", "Отдельный счёт для новых монет")}</h2>
         <p className="max-w-[76ch] text-soft">{about}</p>
-        <p className="max-w-[76ch] text-soft">{t("Це дослід, щоб побачити, чи працює така торгівля. Він може втратити більшу частину суми. Гроші віртуальні, основний рахунок не зачіпає.", "This is a high-risk experiment. The money is virtual and the main account is untouched.", "Это эксперимент с высоким риском. Деньги виртуальные, основной счёт не затрагивается.")}</p>
+        <p className="max-w-[76ch] text-soft">{t("Це дослід, щоб побачити, чи працює така торгівля. Він може втратити більшу частину суми. Режим Paper Trading, основний рахунок не зачіпає.", "This is a high-risk experiment. It runs in Paper Trading mode and the main account is untouched.", "Это эксперимент с высоким риском. Режим Paper Trading, основной счёт не затрагивается.")}</p>
         <Button disabled={away} onClick={() => lab.start()}>{t(`Запустити з ${usd(lang, LAB.start, 0)}`, `Start with ${usd(lang, LAB.start, 0)}`, `Запустить с ${usd(lang, LAB.start, 0)}`)}</Button>
       </section>
     );
@@ -50,7 +50,7 @@ export function LabPanel({ backend }: { backend: BrowserBackend }) {
           <Button look={sure ? "danger" : "quiet"} disabled={away} onBlur={() => setSure(false)} onClick={() => (sure ? (lab.reset(), setSure(false)) : setSure(true))}>{sure ? t("Стерти все?", "Erase all?", "Стереть всё?") : t("Почати знову", "Start over", "Начать заново")}</Button>
         </div>
       </div>
-      <p className="mb-0 mt-1 text-[15px] text-mute">{t(`Гроші віртуальні, від ${dateTime(lang, s.startedAt)}. Працює, поки сайт відкрито.`, `Virtual money, since ${dateTime(lang, s.startedAt)}. Works while the site is open.`, `Деньги виртуальные, с ${dateTime(lang, s.startedAt)}. Работает, пока сайт открыт.`)}</p>
+      <p className="mb-0 mt-1 text-[15px] text-mute">{t(`Paper Trading, від ${dateTime(lang, s.startedAt)}. Працює, поки сайт відкрито.`, `Paper Trading, since ${dateTime(lang, s.startedAt)}. Works while the site is open.`, `Paper Trading, с ${dateTime(lang, s.startedAt)}. Работает, пока сайт открыт.`)}</p>
       <div className="my-5 flex flex-wrap gap-x-12 gap-y-4">{stats.map(([k, v, c]) => <div key={k}><div className="text-soft">{k}</div><div className={cx("num display text-[clamp(22px,2.6vw,30px)] leading-tight", c)}>{v}</div></div>)}</div>
       <Tabs className="border-b border-line" label={t("Що показати", "What to show", "Что показать")} value={tab} onChange={setTab} items={[["open", `${t("Відкриті", "Open", "Открытые")} ${s.open.length}`], ["closed", `${t("Закриті", "Closed", "Закрытые")} ${s.closed.length}`], ["notes", t("Перевірки", "Checks", "Проверки")]]} />
       {tab === "open" && (s.open.length ? <ul className="m-0 list-none divide-y divide-line p-0">{s.open.map((p) => {

@@ -4,11 +4,11 @@ import POOLS from "@/lib/market/pools.json";
 import { BAR } from "@/lib/terminal/signals";
 
 export const dynamic = "force-dynamic";
-const busy = () => Response.json({ error: "busy" }, { status: 503, headers: { "cache-control": "no-store" } });
+const busy = () => Response.json({ busy: true }, { status: 202, headers: { "cache-control": "no-store" } });
 
 /**
  * Quarter-hour candles of one pair, kept by the host until the next candle closes and shared by all visitors.
- * The source allows few calls, so a busy server says so at once and the visitor's browser asks the source itself.
+ * The source allows few calls, so a busy server says so at once (202, as an error would fill the visitor's console) and the visitor's browser asks the source itself.
  */
 export async function GET(request: NextRequest) {
   const mint = request.nextUrl.searchParams.get("mint") ?? "";

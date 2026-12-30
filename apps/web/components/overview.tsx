@@ -7,10 +7,10 @@ import type { View } from "@/lib/client/backend";
 import { BrowserBackend } from "@/lib/client/market";
 import { WALLET_ON } from "@/lib/flags";
 import { dateTime, day, ends, num, price, short, signedPct, signedUsd, time, usd } from "@/lib/format";
-import { byDay, byPair, exits, ladder, PERIODS, profit, type DaySum, type Period } from "@/lib/terminal/overview";
+import { byDay, byPair, exits, ladder, PERIODS, profit, summary, type DaySum, type Period } from "@/lib/terminal/overview";
 import { exitText, phaseText } from "@/lib/terminal/text";
 import { useStore } from "./providers";
-import { vaultValue } from "./tx-dialogs";
+import { viewMarket } from "./tx-dialogs";
 import { Button, buttonClass, cx, Num, tone } from "./ui";
 
 const Panel = ({ title, note, children, className }: { title: string; note?: ReactNode; children: ReactNode; className?: string }) => (
@@ -175,9 +175,8 @@ export function Overview() {
   const [period, setPeriod] = useState<Period>("all");
   const v = view!;
   const { closed, equity, net, vault, running, decisions } = v.state;
-  const value = vaultValue(v);
+  const { value, won: wins, lost, closed: count, winRate } = summary(v.state, viewMarket(v));
   const { points, gain, share } = profit(equity, period, v.now, value, net);
-  const wins = closed.filter((c) => c.pnl > 0).length;
   const first = equity[0]?.t;
   const days = byDay(closed, v.now, 7);
   const why = exits(closed).map((x, i) => ({ ...x, color: x.reason ? SLICES[i] : SLICES[3] }));
@@ -203,8 +202,8 @@ export function Overview() {
             <div role="group" aria-label={t("Період", "Period", "Период")} className="-mr-1 flex">{PERIODS.map((p) => <button key={p} type="button" aria-pressed={p === period} onClick={() => setPeriod(p)} className={cx("min-h-10 min-w-11 rounded-md px-2 font-semibold", p === period ? "bg-violet-deep text-violet" : "text-mute hover:text-ink")}>{names[p]}</button>)}</div>
           </div>
           <p className="display m-0 mt-1 text-[clamp(32px,4.6vw,50px)] font-medium leading-tight" data-testid="profit"><Num value={gain} format={(n) => signedUsd(lang, n)} className={tone(gain)} /></p>
-          <p className="num m-0 mb-3 text-soft"><b className={tone(share)}>{signedPct(lang, share)}</b> · {t("у сейфі", "in the vault", "в сейфе")} {usd(lang, value)} · {t("гроші віртуальні", "virtual money", "деньги виртуальные")}</p>
-          {vault ? <ProfitCurve points={points} /> : backend instanceof BrowserBackend ? <Button onClick={() => setPanel("start")}>{t("Вибрати суму і запустити", "Choose a sum and start", "Выбрать сумму и запустить")}</Button> : <Button onClick={() => setPanel("deposit")}>{t("Поповнити сейф", "Fund the vault", "Пополнить сейф")}</Button>}
+          <p className="num m-0 mb-3 text-soft"><b className={tone(share)}>{signedPct(lang, share)}</b> · {t("на рахунку", "in the account", "на счёте")} {usd(lang, value)} · Paper Trading</p>
+          {vault ? <ProfitCurve points={points} /> : backend instanceof BrowserBackend ? <Button onClick={() => setPanel("start")}>{t("Задати баланс і запустити", "Set a balance and start", "Задать баланс и запустить")}</Button> : <Button onClick={() => setPanel("deposit")}>{t("Поповнити сейф", "Fund the vault", "Пополнить сейф")}</Button>}
           {vault && !running && <Button className="mt-3 w-full" onClick={() => void act({ type: "run", on: true })}>{t("Запустити бота", "Start the bot", "Запустить бота")}</Button>}
         </section>
         <section aria-label={t("Закриті угоди", "Closed trades", "Закрытые сделки")}>
@@ -228,8 +227,8 @@ export function Overview() {
 
       <div className="grid min-w-0 grid-cols-1 content-start gap-4 sm:grid-cols-6">
         <section className="num flex flex-wrap items-end justify-between gap-x-6 gap-y-2 px-1 sm:col-span-6">
-          <div><h2 className="m-0 font-sans text-base font-semibold tracking-normal text-soft">{t("Закрито угод", "Trades closed", "Закрыто сделок")}</h2><p className="display m-0 text-[clamp(40px,5vw,60px)] leading-none">{num(lang, closed.length)}</p></div>
-          <div className="flex gap-7"><p className="m-0"><span className="block text-soft">{t("З прибутком", "Winning", "В плюс")}</span><b className="display text-2xl font-medium text-gain">{wins}</b></p><p className="m-0"><span className="block text-soft">{t("Зі збитком", "Down", "В минус")}</span><b className="display text-2xl font-medium text-loss">{closed.length - wins}</b></p></div>
+          <div><h2 className="m-0 font-sans text-base font-semibold tracking-normal text-soft">{t("Закрито угод", "Trades closed", "Закрыто сделок")}</h2><p className="display m-0 text-[clamp(40px,5vw,60px)] leading-none">{num(lang, count)}</p></div>
+          <div className="flex gap-7"><p className="m-0"><span className="block text-soft">{t("З прибутком", "Winning", "В плюс")}</span><b className="display text-2xl font-medium text-gain">{wins}</b></p><p className="m-0"><span className="block text-soft">{t("Зі збитком", "Down", "В минус")}</span><b className="display text-2xl font-medium text-loss">{lost}</b></p></div>
         </section>
         <Panel className="sm:col-span-3" title={t("Чому закрились угоди", "Why trades closed", "Почему закрылись сделки")}>
           {closed.length ? (
@@ -250,7 +249,7 @@ export function Overview() {
         <div className="grid grid-cols-2 gap-4 sm:col-span-6 sm:grid-cols-3">
           {tile(t("Пар під наглядом", "Pairs watched", "Пар под наблюдением"), num(lang, v.rows.length))}
           {tile(t("Відкрито зараз", "Open now", "Открыто сейчас"), `${v.state.positions.length} ${t("з", "of", "из")} ${v.state.limits.maxPositions}`)}
-          <div className="col-span-2 grid sm:col-span-1">{tile(t("Прибуткових", "Win rate", "Доля прибыльных"), closed.length ? `${Math.round((wins / closed.length) * 100)}%` : "–", <Donut size={48} thick={9} parts={[{ n: wins, color: "#3ddc97" }, { n: closed.length - wins, color: "#ff6480" }]} />)}</div>
+          <div className="col-span-2 grid sm:col-span-1">{tile(t("Прибуткових", "Win rate", "Доля прибыльных"), winRate === null ? "–" : `${num(lang, winRate * 100, 1)}%`, <Donut size={48} thick={9} parts={[{ n: wins, color: "#3ddc97" }, { n: lost, color: "#ff6480" }]} />)}</div>
         </div>
         <Panel className="sm:col-span-6" title={t("Журнал", "Log", "Журнал")} note={t("останні купівлі та рішення продати", "latest buys and decisions to sell", "последние покупки и решения продать")}>
           {log.length ? <ul className="num m-0 list-none divide-y divide-line p-0 text-[15px]">{log.map((d) => <li key={d.id} className="grid grid-cols-[46px_68px_minmax(0,1fr)_auto] gap-2 py-1.5"><span className="text-mute">{time(lang, d.t)}</span><b className={d.outcome === "opened" ? "text-gain" : "text-loss"}>{d.outcome === "opened" ? t("КУПИВ", "BUY", "КУПИЛ") : t("ПРОДАВ", "SELL", "ПРОДАЛ")}</b><span className="truncate">{d.sym}</span><span className="text-warn">{d.entry > 0 ? price(lang, d.entry) : ""}{d.outcome === "opened" && <span className="text-soft"> · {usd(lang, d.sizeUsd, 0)}</span>}</span></li>)}</ul> : <p className="m-0 text-mute">{t("Купівель ще не було.", "No buys yet.", "Покупок пока не было.")}</p>}

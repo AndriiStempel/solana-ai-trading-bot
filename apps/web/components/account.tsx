@@ -23,7 +23,7 @@ export function Account() {
     <Page title={t("Особистий сейф", "Personal vault", "Личный сейф")} action={<div className="flex gap-3"><Button onClick={() => setPanel("deposit")}>{t("Поповнити", "Fund", "Пополнить")}</Button><Button look="quiet" disabled={!vault || total < 0.01} onClick={() => setPanel("withdraw")}>{t("Вивести", "Withdraw", "Вывести")}</Button></div>}>
       <div className="grid gap-x-12 gap-y-8 lg:grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)]">
         <section>
-          <p className="m-0 text-soft">{t("Віртуальні гроші, реальні ціни", "Virtual money, real prices", "Виртуальные деньги, реальные цены")}</p>
+          <p className="m-0 text-soft">{t("Paper Trading, реальні ціни", "Paper Trading, real prices", "Paper Trading, реальные цены")}</p>
           <p className="display m-0 text-[clamp(34px,6vw,58px)] font-medium leading-tight" data-testid="total"><Num value={total} format={(n) => usd(lang, n)} /></p>
           {vault && <p className={cx("num m-0 text-lg font-semibold", tone(gain))}>{signedUsd(lang, gain)} {net > 0 && `(${signedPct(lang, gain / net)})`} <span className="font-normal text-soft">{t("від внесеного", "against deposits", "от внесённого")}</span></p>}
           {vault ? <div className="mt-6"><Equity view={v} height={260} /></div> : <p className="max-w-[60ch] text-lg text-soft">{t("Сейф порожній. Перенесіть у нього частину віртуальних 10 000 USDC, запустіть бота й подивіться, як він торгує.", "The vault is empty. Move part of the virtual 10,000 USDC into it, start the bot and watch it trade.", "Сейф пуст. Перенесите в него часть виртуальных 10 000 USDC, запустите бота и посмотрите, как он торгует.")}</p>}

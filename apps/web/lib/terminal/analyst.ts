@@ -1,6 +1,7 @@
 import type { Limits, Proposal, RiskCode } from "./engine";
 import { ema, rsi } from "./indicators";
 import { REBOUND, RULES, type Rules } from "./rules";
+import { SCAN, signals } from "./scan";
 import { cheapInRange, fell, reasons, rose, type Features } from "./signals";
 import type { Candle, Pair } from "./types";
 
@@ -9,9 +10,9 @@ export const CANDIDATES = 8;
 /** Score from which the rules buy, and the same in the bold style. */
 export const ENTRY_SCORE = 72;
 export const BOLD_SCORE = 62;
-export const buyScore = ({ style }: Pick<Limits, "style">) => (style === "bold" ? BOLD_SCORE : ENTRY_SCORE);
+export const buyScore = ({ style }: Pick<Limits, "style">) => (style === "scan" ? SCAN.score : style === "bold" ? BOLD_SCORE : ENTRY_SCORE);
 /** The figures call for a purchase in this style. */
-export const calls = (f: Features, l: Pick<Limits, "style">) => (l.style === "rebound" ? fell(f) : f.score >= buyScore(l));
+export const calls = (f: Features, l: Pick<Limits, "style">) => (l.style === "scan" ? signals(f) : l.style === "rebound" ? fell(f) : f.score >= buyScore(l));
 
 /** Code narrows 200 pairs to a handful before any model is asked. */
 export function shortlist(all: Candidate[], { sideways, maxPositions, style }: Pick<Limits, "sideways" | "maxPositions" | "style">, rules: Rules = RULES): Candidate[] {
@@ -24,6 +25,7 @@ export function shortlist(all: Candidate[], { sideways, maxPositions, style }: P
     const signalled = (c: Candidate) => fell(c.f) || (!!rules.shorts && rose(c.f));
     return [...held, ...all.filter((c) => !c.held && !c.pair.block && signalled(c)).sort((a, b) => costly(a) - costly(b) || Math.abs(b.f.drop!) - Math.abs(a.f.drop!)).slice(0, CANDIDATES)];
   }
+  if (style === "scan") return [...held, ...all.filter((c) => !c.held && !c.pair.block && signals(c.f)).sort((a, b) => b.f.score - a.f.score).slice(0, CANDIDATES)];
   /* A cheap sideways pair has a low trend score by nature, so it is ranked by how far it fell. */
   const rank = (c: Candidate) => (sideways && rules.regime && cheapInRange(c.f) ? 60 - 10 * c.f.deviation : c.f.score);
   const fresh = all.filter((c) => !c.held && !c.pair.block && rank(c) >= 62).sort((a, b) => rank(b) - rank(a));
@@ -49,9 +51,16 @@ export function objections(c: Candidate): RiskCode[] {
 }
 
 /** Rule-based proposals. They trade when no Claude key is set, and in the backtest. */
-export function ruleProposals(list: Candidate[], equity: number, { maxTradeUsd, sideways, style }: Pick<Limits, "maxTradeUsd" | "sideways" | "style">, rules: Rules = RULES): Proposal[] {
+export function ruleProposals(list: Candidate[], equity: number, { maxTradeUsd, sideways, style, takePct, stopPct }: Pick<Limits, "maxTradeUsd" | "sideways" | "style" | "takePct" | "stopPct">, rules: Rules = RULES): Proposal[] {
   return list.map((c) => {
     const { pair, f, held } = c;
+    if (style === "scan") {
+      return {
+        mint: pair.mint, action: !held && signals(f) ? "buy" : "hold", strategy: "scan", entry: pair.price, stop: pair.price * (1 - stopPct / 100), take: pair.price * (1 + takePct / 100),
+        /* The engine sets the size from the share of the account chosen in the settings. */
+        sizeUsd: maxTradeUsd, confidence: Math.min(0.95, f.score / 100), codes: reasons(f), against: objections(c),
+      };
+    }
     if (style === "rebound") {
       /* Mirror short: a rise as sharp as the fall the rebound buys. Same hold, stop and target, read upside-down. */
       if (rules.shorts && !held && rose(f) && f.hour && c.spreadPct <= REBOUND.maxCostPct) {

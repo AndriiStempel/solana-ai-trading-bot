@@ -1,22 +1,28 @@
 "use client";
 
-import { useEffect, useState } from "react";
-import { signedPct, usd, utcDay } from "@/lib/format";
+import { useEffect, useState, type ReactNode } from "react";
+import { monthYear, signedPct, usd, utcDay } from "@/lib/format";
 import { type Experiment } from "@/lib/terminal/experiment";
 import { BalanceChart, Trades, type WindowPair, type WindowRun } from "./backtest-window";
 import { useStore } from "./providers";
-import { cx, Page, Skeleton, tone } from "./ui";
+import { cx, Skeleton, tone } from "./ui";
 
-/**
- * Компонент відображення результатів бектесту.
- * Використовує ті ж UI-компоненти, що й основний інтерфейс (Days, Page, etc.)
- */
+/** Розділ сторінки «Перевірка» під прикладом: власний заголовок і лінія, щоб справжні числа не змішувалися з вигаданими. */
+const Block = ({ title, children }: { title: string; children: ReactNode }) => (
+  <section id="history" className="mx-auto max-w-[1180px] border-t border-line px-4 pb-28 pt-10 sm:px-6 md:pb-14">
+    <h2 className="m-0 mb-6 text-[clamp(24px,3vw,34px)]">{title}</h2>
+    {children}
+  </section>
+);
+
+/** Результати стратегії «Відскок» на справжніх минулих цінах, прибуткові й збиткові. */
 export function Results() {
   const { t, lang, framed } = useStore();
   const [x, setX] = useState<Experiment | null>(null);
   const [w, setW] = useState<WindowPair | null>(null);
   const [mode, setMode] = useState<"long" | "both">("both");
   const [failed, setFailed] = useState(false);
+  const title = t("Перевірка на минулих цінах", "Backtest on past prices", "Проверка на прошлых ценах");
 
   // experiment.json — підсумок за всю історію; window-shorts.json — реальні угоди + крива за вікно (лонги / лонги+шорти)
   useEffect(() => {
@@ -34,17 +40,17 @@ export function Results() {
 
   if (failed) {
     return (
-      <Page title={t("Реальні результати", "Real results", "Реальные результаты")}>
+      <Block title={title}>
         <p>{t("Результати не завантажилися. Оновіть сторінку.", "The results did not load. Refresh the page.", "Результаты не загрузились. Обновите страницу.")}</p>
-      </Page>
+      </Block>
     );
   }
 
   if (!x) {
     return (
-      <Page title={t("Реальні результати", "Real results", "Реальные результаты")}>
+      <Block title={title}>
         <Skeleton className="h-80" />
-      </Page>
+      </Block>
     );
   }
 
@@ -64,12 +70,12 @@ export function Results() {
   };
 
   return (
-    <Page title={t("Реальні результати", "Real results", "Реальные результаты")}>
+    <Block title={title}>
       <p className="mt-0 max-w-[72ch] text-lg text-soft">
         {t(
-          `Бот торгує стилем «Відскок»: купує ліквідну монету після різкого падіння і продає за добу. Якщо з'являється новий сигнал, а місця немає, він закриває найгіршу позицію.`,
-          "The bot trades the rebound style: it buys a liquid coin after a sharp fall and sells a day later. When a new signal finds no room, it closes the weakest position.",
-          `Бот торгует стилем «Отскок»: покупает ликвидную монету после резкого падения и продаёт через сутки. Если появляется новый сигнал, а места нет, он закрывает самую слабую позицию.`
+          `Перевірено стиль «Відскок»: він купує ліквідну монету після різкого падіння і продає за добу. Якщо з'являється новий сигнал, а місця немає, він закриває найгіршу позицію. Стиль «Сканер», з яким стартує новий рахунок, на минулих роках не перевірявся.`,
+          "This is the rebound style: it buys a liquid coin after a sharp fall and sells a day later. When a new signal finds no room, it closes the weakest position. The scanner style, which a new account starts with, has not been tested on past years.",
+          `Проверен стиль «Отскок»: он покупает ликвидную монету после резкого падения и продаёт через сутки. Если появляется новый сигнал, а места нет, он закрывает самую слабую позицию. Стиль «Сканер», с которым стартует новый счёт, на прошлых годах не проверялся.`
         )}
       </p>
 
@@ -160,7 +166,7 @@ export function Results() {
           <h3 className="text-sm font-bold uppercase tracking-wider text-soft">
             {t("Повна історія", "Full history", "Полная история")}
           </h3>
-          <p className="mb-3 mt-1 text-[12px] text-mute">{t("Січень 2025 – листопад 2026, лише лонги", "Jan 2025 – Nov 2026, longs only", "Январь 2025 – ноябрь 2026, только лонги")}</p>
+          <p className="mb-3 mt-1 text-[12px] text-mute">{monthYear(lang, long.from)} – {monthYear(lang, long.to)}, {t("лише лонги", "longs only", "только лонги")}. {t("Тримати SOL:", "Holding SOL:", "Держать SOL:")} {signedPct(lang, long.hold)}</p>
           <div className="space-y-2 text-sm">
             <div className="flex justify-between">
               <span className="text-soft">{t("Загальна прибутковість", "Total Return", "Общая доходность")}</span>
@@ -202,7 +208,7 @@ export function Results() {
           </div>
         </div>
       </section>
-    </Page>
+    </Block>
   );
 }
 

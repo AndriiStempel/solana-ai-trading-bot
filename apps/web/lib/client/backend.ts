@@ -1,5 +1,6 @@
 import type { Action } from "../terminal/actions";
 import type { Author, State } from "../terminal/engine";
+import type { ScanLine } from "../terminal/scan";
 import type { Candle, Depth, Trade } from "../terminal/types";
 import type { Phase, Row } from "../terminal/world";
 
@@ -14,6 +15,8 @@ export type View = {
   phase: Phase;
   analyst: Author;
   problem: string | null;
+  /** The last checks of the scanner, newest first. Only where the scanner works. */
+  scan?: ScanLine[];
   /** Pairs whose candle history has not arrived yet. */
   pending: number;
 };
